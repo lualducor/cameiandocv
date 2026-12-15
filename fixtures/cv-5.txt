@@ -1,0 +1,33 @@
+Persona Ejemplo Cinco
+Analista de datos
+Correo: cinco.ejemplo@example.com
+Teléfono: +57 300 000 0005
+Bogotá, Colombia
+
+Perfil profesional
+Analista de datos con ocho años construyendo tableros y modelos de demanda para empresas de retail. Reduje 22 % el inventario inmovilizado de una cadena de 40 tiendas con un modelo de pronóstico propio.
+
+Experiencia laboral
+Analista senior de datos, Cadena Tiendas Norte (ficticia), 2021 - actual
+Diseñé un modelo de pronóstico de demanda en Python que bajó 22 % el inventario inmovilizado en 40 tiendas.
+Automaticé 12 reportes semanales en SQL y Power BI y ahorré 15 horas de trabajo por semana al equipo comercial.
+Capacité a seis analistas en buenas prácticas de calidad de datos.
+Analista de datos, Supermercados del Caribe (ficticia), 2018 - 2021
+Construí un tablero de ventas por categoría que usaron 30 gerentes de tienda cada día.
+Detecté un error de precios en 1.200 productos y evité pérdidas por 85 millones de pesos.
+Analista junior, Consultora Datos Ejemplo, 2016 - 2018
+Limpié y unifiqué cuatro bases de clientes con más de 300.000 registros.
+Preparé informes mensuales de ventas para tres clientes del sector alimentos.
+
+Formación académica
+Estadística, Universidad Ejemplo, 2011 - 2015
+Especialización en analítica de datos, Instituto Prueba, 2017
+
+Habilidades
+Python, SQL, Power BI, pronóstico de series de tiempo, calidad de datos, Excel avanzado, comunicación de resultados a gerencia.
+
+Idiomas
+Español nativo, inglés intermedio alto.
+
+Cursos y certificaciones
+Certificación en Power BI, 2024

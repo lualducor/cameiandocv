@@ -1,0 +1,37 @@
+export const RATE_LIMIT = 10;
+export const RATE_WINDOW_MS = 3_600_000;
+export const RATE_MAX_KEYS = 10_000;
+
+export type RateMap = Map<string, { start: number; count: number }>;
+
+// shortcut: per-instance memory, best effort; the provider's daily spend cap is the hard limit, move to a shared store if instances multiply
+// Fixed window per IP. Returns seconds to wait when refused, else 0. Every call counts.
+export function hit(map: RateMap, ip: string, now: number): { allowed: boolean; retryAfter: number } {
+  for (const [k, v] of map) {
+    if (now - v.start >= RATE_WINDOW_MS) map.delete(k);
+    else break; // insertion order is window-start order, so the rest are live
+  }
+  let entry = map.get(ip);
+  if (!entry) {
+    while (map.size >= RATE_MAX_KEYS) map.delete(map.keys().next().value as string);
+    entry = { start: now, count: 0 };
+    map.set(ip, entry);
+  }
+  entry.count++;
+  if (entry.count <= RATE_LIMIT) return { allowed: true, retryAfter: 0 };
+  return { allowed: false, retryAfter: Math.max(1, Math.ceil((entry.start + RATE_WINDOW_MS - now) / 1000)) };
+}
+
+// "1.2.3.4:5678" or "[2001:db8::1]:5678" -> the address alone.
+function viewerIp(v: string): string {
+  const close = v.indexOf("]");
+  if (v.startsWith("[") && close > 0) return v.slice(1, close);
+  return v.split(":").length === 2 ? v.slice(0, v.indexOf(":")) : v;
+}
+
+// The client can write the first x-forwarded-for entry; the proxy appends the last one.
+export function clientIp(headers: Headers): string {
+  const viewer = headers.get("cloudfront-viewer-address")?.trim();
+  if (viewer) return viewerIp(viewer);
+  return headers.get("x-forwarded-for")?.split(",").pop()?.trim() || headers.get("x-real-ip")?.trim() || "unknown";
+}

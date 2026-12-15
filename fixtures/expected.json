@@ -1,0 +1,27 @@
+{
+  "cv-1": {
+    "words": 65, "pages": 1, "experienceYears": null,
+    "deductions": { "ats_format": ["no_email", "no_phone", "odd_characters"], "sections": ["no_experience", "no_education", "no_skills", "no_summary"], "length": ["too_short"], "stock_phrase_findings": 3 },
+    "code_points": { "ats_format": 4, "sections": 0, "length": 2, "specificity_code": 0 }
+  },
+  "cv-2": {
+    "words": 999, "pages": 3, "experienceYears": 2,
+    "deductions": { "ats_format": [], "sections": ["no_education", "no_skills", "excluded_data"], "length": ["two_pages_over"], "stock_phrase_findings": 1 },
+    "code_points": { "ats_format": 20, "sections": 3, "length": 0, "specificity_code": 4 }
+  },
+  "cv-3": {
+    "words": 220, "pages": 1, "experienceYears": 4,
+    "deductions": { "ats_format": ["no_phone"], "sections": ["no_summary"], "length": [], "stock_phrase_findings": 2 },
+    "code_points": { "ats_format": 14, "sections": 9, "length": 5, "specificity_code": 2 }
+  },
+  "cv-4": {
+    "words": 1025, "pages": 3, "experienceYears": 10,
+    "deductions": { "ats_format": [], "sections": ["not_reverse_order"], "length": ["one_page_over"], "stock_phrase_findings": 0 },
+    "code_points": { "ats_format": 20, "sections": 8, "length": 2, "specificity_code": 6 }
+  },
+  "cv-5": {
+    "words": 233, "pages": 1, "experienceYears": 8,
+    "deductions": { "ats_format": [], "sections": [], "length": [], "stock_phrase_findings": 0 },
+    "code_points": { "ats_format": 20, "sections": 10, "length": 5, "specificity_code": 6 }
+  }
+}

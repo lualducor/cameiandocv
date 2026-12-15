@@ -1,0 +1,87 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import { codeCriteria } from "../lib/score/code-criteria.ts";
+import { scoreCv } from "../lib/score/score.ts";
+import { prepare } from "../lib/score/text.ts";
+import { answer } from "./helpers.ts";
+
+const read = (f: string) => readFileSync(new URL(`../fixtures/${f}`, import.meta.url), "utf8");
+const expected = JSON.parse(read("expected.json"));
+
+for (const n of [1, 2, 3, 4, 5]) {
+  test(`cv-${n} code results equal expected.json`, () => {
+    const c = codeCriteria(prepare(read(`cv-${n}.txt`)));
+    assert.deepStrictEqual(
+      {
+        words: c.words, pages: c.pages, experienceYears: c.experienceYears,
+        deductions: {
+          ats_format: c.ats_format.deductions, sections: c.sections.deductions, length: c.length.deductions,
+          stock_phrase_findings: c.stock.findings.length,
+        },
+        code_points: { ats_format: c.ats_format.points, sections: c.sections.points, length: c.length.points, specificity_code: c.stock.points },
+      },
+      expected[`cv-${n}`],
+    );
+  });
+
+  test(`cv-${n}: total is the sum, within 0..100, fixes follow points`, async () => {
+    const r = await scoreCv(read(`cv-${n}.txt`), { callModel: async () => answer({ keywords: "medio" }) });
+    assert.equal(r.total, r.criteria.reduce((s, c) => s + c.points, 0));
+    assert.ok(r.total >= 0 && r.total <= 100);
+    assert.deepEqual(r.criteria.map((c) => c.id), ["keywords", "ats_format", "achievements", "specificity", "sections", "spelling", "length"]);
+    for (const c of r.criteria) {
+      assert.ok(c.summary.length > 0 && c.summary.length <= 200, c.id);
+      if (c.points < c.max) assert.ok(c.fixes.length >= 1, c.id);
+      else assert.deepEqual(c.fixes, [], c.id);
+    }
+  });
+}
+
+test("fixtures hit every code deduction key and the zero-deduction case", () => {
+  const seen = new Set<string>();
+  let zero = 0;
+  for (const n of [1, 2, 3, 4, 5]) {
+    const d = expected[`cv-${n}`].deductions;
+    const all = [...d.ats_format, ...d.sections, ...d.length];
+    all.forEach((k: string) => seen.add(k));
+    if (d.stock_phrase_findings > 0) seen.add("stock_phrase");
+    if (all.length === 0 && d.stock_phrase_findings === 0) zero++;
+  }
+  for (const k of ["no_email", "no_phone", "odd_characters", "no_experience", "no_education", "no_skills", "no_summary",
+    "not_reverse_order", "excluded_data", "one_page_over", "two_pages_over", "too_short", "stock_phrase"]) {
+    assert.ok(seen.has(k), k);
+  }
+  assert.ok(zero >= 1);
+});
+
+test("random stubbed levels keep total = sum within 0..100", async () => {
+  const lv = { keywords: ["alto", "medio", "bajo", "nulo"], achievements: ["la_mayoria", "algunas", "pocas", "ninguna"],
+    spelling: ["sin_errores", "pocos", "varios", "muchos"], specificity: ["concreto", "mixto", "generico"] };
+  let seed = 12345;
+  const rnd = (n: number) => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) % n);
+  for (let i = 0; i < 40; i++) {
+    const pick = (k: keyof typeof lv) => lv[k][rnd(lv[k].length)];
+    const a = answer({ keywords: pick("keywords"), achievements: pick("achievements"), spelling: pick("spelling"), specificity: pick("specificity") });
+    const r = await scoreCv(read(`cv-${1 + rnd(5)}.txt`), { callModel: async () => a });
+    assert.equal(r.total, r.criteria.reduce((s, c) => s + c.points, 0));
+    assert.ok(r.total >= 0 && r.total <= 100);
+  }
+});
+
+test("a fully strong CV with top levels scores 100", async () => {
+  const r = await scoreCv(read("cv-5.txt"), { callModel: async () => answer() });
+  assert.equal(r.total, 100);
+});
+
+test("fix wording: spelling, keywords and specificity quotes get their own concrete fix; at most 3 quotes", async () => {
+  const text = read("cv-5.txt");
+  const quotes = text.split("\n").filter((l) => l.length > 20).slice(0, 5);
+  const a = answer({ keywords: "medio", spelling: "varios", specificity: "mixto" });
+  for (const id of ["keywords", "spelling", "specificity"] as const) a[id].quotes = quotes;
+  const r = await scoreCv(text, { callModel: async () => a });
+  const fixes = (id: string) => r.criteria.find((c) => c.id === id)!.fixes;
+  assert.deepEqual(fixes("spelling").slice(1), quotes.slice(0, 3).map((q) => `Corrige el error en: «${q}».`));
+  assert.deepEqual(fixes("keywords").slice(1), quotes.slice(0, 3).map((q) => `Pon este término dentro de una frase que lo sustente: «${q}».`));
+  assert.deepEqual(fixes("specificity").slice(-3), quotes.slice(0, 3).map((q) => `Di dónde, con qué o cuánto en: «${q}».`));
+});

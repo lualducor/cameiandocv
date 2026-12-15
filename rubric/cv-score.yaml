@@ -1,0 +1,92 @@
+version: 1
+model_id: "deepseek/deepseek-v4.1-flash-1214"
+prompt_version: "evaluate_cv@1"
+sampling: J
+criteria_code_version: "1"
+tell_list_version: 1
+conventions_version: { es-co: 1, en-us: 1 }
+criteria:
+  - id: keywords
+    name: "Palabras clave"
+    description: "La hoja de vida usa los términos del cargo y del sector; con una oferta pegada, nombra las habilidades que la oferta pide."
+    weight: 20
+    computed_by: model
+    code_points: 0
+    code_deductions: []
+    levels:
+      - { key: alto,  points: 20, description: "Nombra casi todos los términos esperados, dentro de frases que los sustentan." }
+      - { key: medio, points: 13, description: "Nombra una parte; faltan términos centrales del cargo." }
+      - { key: bajo,  points: 6,  description: "Nombra pocos términos, o solo en una lista suelta sin contexto." }
+      - { key: nulo,  points: 0,  description: "No se reconoce el cargo ni el sector por sus términos." }
+  - id: ats_format
+    name: "Formato legible por sistemas de selección"
+    description: "El texto extraído trae los datos de contacto y se lee sin caracteres extraños."
+    weight: 20
+    computed_by: code
+    code_points: 20
+    levels: []
+    code_deductions:
+      - { key: no_email,       points: 6, description: "No aparece un correo en el texto extraído." }
+      - { key: no_phone,       points: 6, description: "No aparece un teléfono en el texto extraído." }
+      - { key: odd_characters, points: 4, description: "Viñetas, íconos o símbolos que se extraen como caracteres extraños." }
+  - id: achievements
+    name: "Logros"
+    description: "Las líneas de experiencia dicen resultados, no solo funciones."
+    weight: 20
+    computed_by: model
+    code_points: 0
+    code_deductions: []
+    levels:
+      - { key: la_mayoria, points: 20, description: "Más de la mitad de las líneas de experiencia dicen un resultado con cifra o alcance." }
+      - { key: algunas,    points: 13, description: "Entre una cuarta parte y la mitad." }
+      - { key: pocas,      points: 6,  description: "Al menos una, menos de una cuarta parte." }
+      - { key: ninguna,    points: 0,  description: "Solo funciones." }
+  - id: specificity
+    name: "Lenguaje propio"
+    description: "El texto dice cosas concretas de esta persona y evita frases hechas."
+    weight: 15
+    computed_by: both
+    code_points: 6
+    code_deductions:
+      - { key: stock_phrase, points: 2, description: "Frase hecha de la lista publicada (se descuenta por cada una, hasta agotar los 6 puntos)." }
+    levels:
+      - { key: concreto, points: 9, description: "La mayoría de las líneas nombran dónde, qué, con qué o cuánto." }
+      - { key: mixto,    points: 5, description: "Hay líneas concretas y líneas que servirían para cualquier persona." }
+      - { key: generico, points: 0, description: "Casi todo el texto serviría para cualquier persona." }
+  - id: sections
+    name: "Secciones"
+    description: "Están las secciones esperadas en Colombia, en orden, y sin datos que la convención deja por fuera."
+    weight: 10
+    computed_by: code
+    code_points: 10
+    levels: []
+    code_deductions:
+      - { key: no_experience,      points: 4, description: "Falta la sección de experiencia." }
+      - { key: no_education,       points: 3, description: "Falta la sección de formación." }
+      - { key: no_skills,          points: 2, description: "Falta la sección de habilidades." }
+      - { key: no_summary,         points: 1, description: "Falta el perfil profesional." }
+      - { key: not_reverse_order,  points: 2, description: "La experiencia no va de la más reciente a la más antigua." }
+      - { key: excluded_data,      points: 2, description: "Trae datos que la convención deja por fuera (por ejemplo estado civil o fecha de nacimiento)." }
+  - id: spelling
+    name: "Ortografía y gramática"
+    description: "El texto no tiene errores."
+    weight: 10
+    computed_by: model
+    code_points: 0
+    code_deductions: []
+    levels:
+      - { key: sin_errores, points: 10, description: "Ningún error." }
+      - { key: pocos,       points: 6,  description: "De uno a tres errores." }
+      - { key: varios,      points: 2,  description: "De cuatro a ocho errores." }
+      - { key: muchos,      points: 0,  description: "Más de ocho errores." }
+  - id: length
+    name: "Extensión"
+    description: "El número de páginas corresponde a los años de experiencia."
+    weight: 5
+    computed_by: code
+    code_points: 5
+    levels: []
+    code_deductions:
+      - { key: one_page_over,  points: 3, description: "Una página más que el tope de la convención para esos años." }
+      - { key: two_pages_over, points: 5, description: "Dos o más páginas por encima del tope." }
+      - { key: too_short,      points: 3, description: "Menos de 150 palabras." }

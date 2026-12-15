@@ -1,0 +1,67 @@
+Persona Ejemplo Cuatro
+Correo: cuatro.ejemplo@example.com
+Teléfono: 300 000 0004
+
+Perfil profesional
+Jefe de compras con diez años en el sector de distribución. Negocié contratos con proveedores y reduje costos de abastecimiento en tres líneas de producto.
+
+Experiencia laboral
+Analista de compras, Distribuidora del Sur (ficticia), 2014 - 2018
+Fui responsable de la atención de clientes en el área de compras, usando una hoja de cálculo junto con bodega.
+Fui responsable de el archivo de documentos en el área de ventas, usando el correo corporativo junto con compras.
+Fui responsable de la facturación diaria en el área de tesorería, usando listas de verificación junto con despachos.
+Fui responsable de el control de inventario en el área de bodega, usando reportes semanales junto con tesorería.
+Fui responsable de la revisión de pedidos en el área de logística, usando formatos propios del área junto con servicio al cliente.
+Fui responsable de el registro de entradas y salidas en el área de despachos, usando el sistema interno junto con logística.
+Fui responsable de la conciliación de cuentas en el área de contabilidad, usando una hoja de cálculo junto con ventas.
+Fui responsable de la programación de entregas en el área de servicio al cliente, usando el correo corporativo junto con contabilidad.
+Fui responsable de el seguimiento de cotizaciones en el área de compras, usando listas de verificación junto con bodega.
+Fui responsable de la actualización de bases de datos en el área de ventas, usando reportes semanales junto con compras.
+Fui responsable de la atención de clientes en el área de tesorería, usando formatos propios del área junto con despachos.
+Fui responsable de el archivo de documentos en el área de bodega, usando el sistema interno junto con tesorería.
+Fui responsable de la facturación diaria en el área de logística, usando una hoja de cálculo junto con servicio al cliente.
+Fui responsable de el control de inventario en el área de despachos, usando el correo corporativo junto con logística.
+Coordinador de abastecimiento, Distribuidora del Sur (ficticia), 2018 - 2021
+Fui responsable de la atención de clientes en el área de compras, usando una hoja de cálculo junto con bodega.
+Fui responsable de el archivo de documentos en el área de ventas, usando el correo corporativo junto con compras.
+Fui responsable de la facturación diaria en el área de tesorería, usando listas de verificación junto con despachos.
+Fui responsable de el control de inventario en el área de bodega, usando reportes semanales junto con tesorería.
+Fui responsable de la revisión de pedidos en el área de logística, usando formatos propios del área junto con servicio al cliente.
+Fui responsable de el registro de entradas y salidas en el área de despachos, usando el sistema interno junto con logística.
+Fui responsable de la conciliación de cuentas en el área de contabilidad, usando una hoja de cálculo junto con ventas.
+Fui responsable de la programación de entregas en el área de servicio al cliente, usando el correo corporativo junto con contabilidad.
+Fui responsable de el seguimiento de cotizaciones en el área de compras, usando listas de verificación junto con bodega.
+Fui responsable de la actualización de bases de datos en el área de ventas, usando reportes semanales junto con compras.
+Fui responsable de la atención de clientes en el área de tesorería, usando formatos propios del área junto con despachos.
+Fui responsable de el archivo de documentos en el área de bodega, usando el sistema interno junto con tesorería.
+Fui responsable de la facturación diaria en el área de logística, usando una hoja de cálculo junto con servicio al cliente.
+Fui responsable de el control de inventario en el área de despachos, usando el correo corporativo junto con logística.
+Fui responsable de la revisión de pedidos en el área de contabilidad, usando listas de verificación junto con ventas.
+Fui responsable de el registro de entradas y salidas en el área de servicio al cliente, usando reportes semanales junto con contabilidad.
+Jefe de compras, Grupo Andino de Alimentos (ficticia), 2021 - actual
+Fui responsable de la atención de clientes en el área de compras, usando una hoja de cálculo junto con bodega.
+Fui responsable de el archivo de documentos en el área de ventas, usando el correo corporativo junto con compras.
+Fui responsable de la facturación diaria en el área de tesorería, usando listas de verificación junto con despachos.
+Fui responsable de el control de inventario en el área de bodega, usando reportes semanales junto con tesorería.
+Fui responsable de la revisión de pedidos en el área de logística, usando formatos propios del área junto con servicio al cliente.
+Fui responsable de el registro de entradas y salidas en el área de despachos, usando el sistema interno junto con logística.
+Fui responsable de la conciliación de cuentas en el área de contabilidad, usando una hoja de cálculo junto con ventas.
+Fui responsable de la programación de entregas en el área de servicio al cliente, usando el correo corporativo junto con contabilidad.
+Fui responsable de el seguimiento de cotizaciones en el área de compras, usando listas de verificación junto con bodega.
+Fui responsable de la actualización de bases de datos en el área de ventas, usando reportes semanales junto con compras.
+Fui responsable de la atención de clientes en el área de tesorería, usando formatos propios del área junto con despachos.
+Fui responsable de el archivo de documentos en el área de bodega, usando el sistema interno junto con tesorería.
+Fui responsable de la facturación diaria en el área de logística, usando una hoja de cálculo junto con servicio al cliente.
+Fui responsable de el control de inventario en el área de despachos, usando el correo corporativo junto con logística.
+Fui responsable de la revisión de pedidos en el área de contabilidad, usando listas de verificación junto con ventas.
+Fui responsable de el registro de entradas y salidas en el área de servicio al cliente, usando reportes semanales junto con contabilidad.
+
+Formación académica
+Administración de empresas, Universidad Ejemplo, 2008 - 2013
+Especialización en gerencia de compras, Instituto Prueba, 2016
+
+Habilidades
+Negociación con proveedores, análisis de costos, Excel avanzado, SAP módulo de compras, indicadores de abastecimiento.
+
+Cursos y certificaciones
+Certificación en gestión de proyectos, Instituto Prueba, 2024
