@@ -3,13 +3,21 @@ export const MODEL_ID = "deepseek/deepseek-v4.1-flash-1214";
 export const TEMPERATURE = 0;
 export const TOP_P = 1;
 export const SEED = 7;
-export const MAX_TOKENS = 1500; // chosen
+export const MAX_TOKENS = 3000; // chosen; the answer is about 550 tokens with reasoning off
 export const TIMEOUT_MS = 20000; // chosen
-export const MODEL_RUNS = 1; // 1 or 3; see section 6.5 of the brief
+export const MODEL_RUNS = 3; // 3 (majority); stability measured 3/5 with 1 run on 2026-12-15
 export const MAX_CHARS = 30000; // chosen
 export const MIN_CHARS = 200; // after cleaning; a CV shorter than this is not scored
 export const MAX_FINDINGS_PER_CRITERION = 12;
 export const MAX_QUOTES_SHOWN = 3;
+export const MAX_SPELLING_STRING_CHARS = 100; // the prompt asks for at most 60 characters; this is the slack before the answer is rejected
+// Spelling level by verified error count; mirrors the level descriptions of criterion `spelling` in rubric/cv-score.yaml (0 / 1-3 / 4-8 / more than 8).
+export const SPELLING_LEVEL_MAX_ERRORS: { key: string; upTo: number }[] = [
+  { key: "sin_errores", upTo: 0 },
+  { key: "pocos", upTo: 3 },
+  { key: "varios", upTo: 8 },
+  { key: "muchos", upTo: Infinity },
+];
 export const MAX_SUMMARY_CHARS = 200;
 export const WORDS_PER_PAGE = 450;
 export const MIN_WORDS = 150;

@@ -96,13 +96,13 @@ test("stock phrases: one finding per (rule, line), each deducts 2 down to 0", ()
 });
 
 test("constants: max_tokens, timeout, limit, runs", () => {
-  assert.equal(K.MAX_TOKENS, 1500);
+  assert.equal(K.MAX_TOKENS, 3000);
   assert.equal(K.TIMEOUT_MS, 20000);
   assert.equal(K.MAX_CHARS, 30000);
-  assert.equal(K.MODEL_RUNS, 1);
+  assert.equal(K.MODEL_RUNS, 3);
   assert.equal(K.MAX_FINDINGS_PER_CRITERION, 12);
   assert.equal(K.WORDS_PER_PAGE, 450);
-  assert.deepEqual(EVALUATE_SCHEMA.required, ["criteria"]);
+  assert.deepEqual(EVALUATE_SCHEMA.required, ["criteria", "spelling"]);
 });
 
 test("the request carries max_tokens and an abort signal for the timeout", async () => {
@@ -116,7 +116,7 @@ test("the request carries max_tokens and an abort signal for the timeout", async
   }) as typeof fetch;
   try {
     await assert.rejects(callModel("texto"));
-    assert.equal(JSON.parse(String(init?.body)).max_tokens, 1500);
+    assert.equal(JSON.parse(String(init?.body)).max_tokens, 3000);
     assert.ok(init?.signal instanceof AbortSignal);
   } finally {
     globalThis.fetch = real;

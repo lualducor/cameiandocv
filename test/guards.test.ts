@@ -145,7 +145,7 @@ test("route: under 200 characters after cleaning gives 400 and no model call; 20
     assert.equal((await post("short-a", "a".repeat(199))).status, 400);
     assert.equal(calls, 0);
     assert.equal((await post("short-a", "a".repeat(200))).status, 502); // reaches the (failing) model
-    assert.equal(calls, 1);
+    assert.equal(calls, 3);
   } finally {
     globalThis.fetch = realFetch;
     if (key === undefined) delete process.env.OPENROUTER_API_KEY;

@@ -3,23 +3,26 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { POST } from "../app/api/score/route.ts";
 import { ERROR_EMPTY, ERROR_MODEL, ERROR_NO_KEY } from "../lib/score/constants.ts";
-import { EVALUATE_SCHEMA, buildMessages, callModel, validateEvaluate } from "../lib/score/model.ts";
+import { EVALUATE_SCHEMA, ScoreError, buildMessages, callModel, validateEvaluate } from "../lib/score/model.ts";
 import { RUBRIC } from "../lib/score/rubric.ts";
-import { majority } from "../lib/score/score.ts";
+import { majority, scoreCv } from "../lib/score/score.ts";
 import { prepare } from "../lib/score/text.ts";
 import { answer } from "./helpers.ts";
 
 const RAW = readFileSync(new URL("../fixtures/cv-5.txt", import.meta.url), "utf8");
 const CV = prepare(RAW);
 
-function content(over: (c: { criterion: string; level: string; summary: string; quotes: string[] }[]) => unknown = (c) => c) {
-  const base = [
-    { criterion: "keywords", level: "alto", summary: "Usa términos de datos.", quotes: [] as string[] },
-    { criterion: "achievements", level: "la_mayoria", summary: "Casi todas las líneas traen cifras.", quotes: [] as string[] },
-    { criterion: "spelling", level: "sin_errores", summary: "Sin errores.", quotes: [] as string[] },
-    { criterion: "specificity", level: "concreto", summary: "Líneas concretas.", quotes: [] as string[] },
+type Crit = { criterion: string; level: string; summary: string; quotes: string[] };
+type Spell = { summary: string; errors: { quote: string; correction: string }[] };
+function content(over: (c: Crit[], sp: Spell) => unknown = (c) => c) {
+  const base: Crit[] = [
+    { criterion: "keywords", level: "alto", summary: "Usa términos de datos.", quotes: [] },
+    { criterion: "achievements", level: "la_mayoria", summary: "Casi todas las líneas traen cifras.", quotes: [] },
+    { criterion: "specificity", level: "concreto", summary: "Líneas concretas.", quotes: [] },
   ];
-  return JSON.stringify({ criteria: over(base) });
+  const spelling: Spell = { summary: "Sin errores.", errors: [] };
+  over(base, spelling);
+  return JSON.stringify({ criteria: base, spelling });
 }
 
 async function withFetch<T>(impl: (url: string, init: RequestInit) => Promise<Response>, run: () => Promise<T>, key: string | null = "test-key"): Promise<T> {
@@ -65,7 +68,8 @@ test("request body: model, sampling, schema", async () => {
   assert.equal((seen?.init.headers as Record<string, string>).Authorization, "Bearer test-key");
   const b = JSON.parse(String(seen?.init.body));
   assert.equal(b.model, RUBRIC.model_id);
-  assert.deepEqual([b.temperature, b.top_p, b.seed, b.max_tokens], [0, 1, 7, 1500]);
+  assert.deepEqual([b.temperature, b.top_p, b.seed, b.max_tokens], [0, 1, 7, 3000]);
+  assert.deepEqual(b.reasoning, { effort: "none", exclude: true });
   assert.equal(b.response_format.type, "json_schema");
   assert.equal(b.response_format.json_schema.strict, true);
   assert.deepEqual(b.response_format.json_schema.schema, EVALUATE_SCHEMA);
@@ -73,12 +77,21 @@ test("request body: model, sampling, schema", async () => {
 
 const bad: [string, () => Promise<Response>][] = [
   ["invalid level", async () => ok(content((c) => (c[0].level = "excelente", c)))],
-  ["missing criterion", async () => ok(content((c) => c.slice(1)))],
-  ["duplicate criterion", async () => ok(content((c) => [...c, c[0]]))],
+  ["missing criterion", async () => ok(content((c) => c.splice(0, 1)))],
+  ["duplicate criterion", async () => ok(content((c) => c.push(c[0])))],
+  ["spelling as a levelled criterion", async () => ok(content((c) => c.push({ criterion: "spelling", level: "sin_errores", summary: "x", quotes: [] })))],
+  ["13 spelling errors", async () => ok(content((_, sp) => { sp.errors = Array.from({ length: 13 }, () => ({ quote: "a", correction: "b" })); }))],
+  ["unknown key in spelling", async () => ok(content((_, sp) => Object.assign(sp, { level: "pocos" })))],
+  ["unknown key in a spelling error", async () => ok(content((_, sp) => { sp.errors = [{ quote: "a", correction: "b", why: "c" } as never]; }))],
+  ["over-long spelling quote", async () => ok(content((_, sp) => { sp.errors = [{ quote: "a".repeat(101), correction: "b" }]; }))],
+  ["spelling error with a wrong type", async () => ok(content((_, sp) => { sp.errors = [{ quote: 5, correction: "b" } as never]; }))],
   ["unknown tag", async () => ok(content((c) => (c[0].summary = "Falta [NOMBRE] aquí.", c)))],
   ["extra top-level key", async () => ok(JSON.stringify({ ...JSON.parse(content()), extra: "texto del modelo" }))],
   ["extra key in a criterion", async () => ok(content((c) => (Object.assign(c[0], { bonus: "texto del modelo" }), c)))],
   ["bad json", async () => ok("{no es json")],
+  ["finish_reason length with null content", async () => new Response(JSON.stringify({ choices: [{ finish_reason: "length", message: { content: null } }] }))],
+  ["finish_reason length even with content", async () => new Response(JSON.stringify({ choices: [{ finish_reason: "length", message: { content: content() } }] }))],
+  ["empty content", async () => ok("  ")],
   ["non-2xx", async () => new Response("secreto del modelo", { status: 500 })],
   ["timeout", async () => { throw new DOMException("t", "TimeoutError"); }],
   ["network error", async () => { throw new TypeError("fetch failed"); }],
@@ -114,7 +127,7 @@ test("route returns the scored shape on a good answer", async () => {
 });
 
 test("summary with a digit absent from the CV is replaced; long summary too", () => {
-  const raw = JSON.parse(content((c) => (c[0].summary = "Hay 77 términos clave.", c[1].summary = "x".repeat(201), c[2].summary = "Hay 22 cosas.", c)));
+  const raw = JSON.parse(content((c, sp) => (c[0].summary = "Hay 77 términos clave.", c[1].summary = "x".repeat(201), sp.summary = "Hay 22 cosas.", c)));
   const a = validateEvaluate(raw, CV);
   assert.equal(a.keywords.summary, RUBRIC.criteria[0].levels[0].description);
   assert.equal(a.achievements.summary, RUBRIC.criteria[2].levels[0].description);
@@ -138,8 +151,75 @@ test("majority of 3: two agree wins; all differ takes the middle by points; keep
   assert.equal(majority([mk("bajo", "a"), mk("alto", "b"), mk("alto", "c")]).keywords.summary, "b");
 });
 
+// Spelling: the model lists errors, the code verifies and counts them, the count gives the level.
+const spellFrom = (errors: { quote: string; correction: string }[]) => validateEvaluate(JSON.parse(content((_, sp) => { sp.errors = errors; })), CV).spelling;
+const words = CV.split(/\s+/).filter((w, i, a) => w.length > 3 && a.indexOf(w) === i);
+const errs = (n: number) => words.slice(0, n).map((w) => ({ quote: w, correction: `${w}!` }));
+
+test("spelling: error count maps to the rubric level at every boundary", () => {
+  assert.ok(words.length >= 12);
+  const lvl = (n: number) => spellFrom(errs(n)).level;
+  assert.deepEqual([0, 1, 3, 4, 8, 9, 12].map(lvl), ["sin_errores", "pocos", "pocos", "varios", "varios", "muchos", "muchos"]);
+  assert.deepEqual(RUBRIC.criteria.find((c) => c.id === "spelling")!.levels.map((l) => l.key), ["sin_errores", "pocos", "varios", "muchos"]);
+});
+
+test("spelling: a quote absent from the text is not counted; duplicates count once; order follows the text", () => {
+  const e = errs(3);
+  const s = spellFrom([{ quote: "no está en la hoja de vida zzz", correction: "x" }, e[2], e[0], e[0], { quote: e[1].quote, correction: "otra" }]);
+  assert.equal(s.errors!.length, 3);
+  assert.deepEqual(s.errors!.map((x) => x.quote), e.map((x) => x.quote).sort((a, b) => CV.indexOf(a) - CV.indexOf(b)));
+  assert.equal(s.level, "pocos");
+});
+
+test("spelling: median of three verified counts; two runs take the higher count", () => {
+  const withN = (n: number) => { const a = answer(); a.spelling.errors = errs(n); a.spelling.level = spellFrom(errs(n)).level; return a; };
+  assert.equal(majority([withN(2), withN(9), withN(5)]).spelling.errors!.length, 5);
+  assert.equal(majority([withN(9), withN(9), withN(1)]).spelling.errors!.length, 9);
+  assert.equal(majority([withN(3), withN(8), withN(12)]).spelling.level, "varios");
+  assert.equal(majority([withN(8), withN(9)]).spelling.level, "muchos"); // two runs: the higher count
+  assert.equal(majority([withN(4)]).spelling.errors!.length, 4);
+});
+
+test("spelling: fixes are «quote» → «correction» from the median run, at most MAX_QUOTES_SHOWN", async () => {
+  const withN = (n: number) => { const a = answer(); a.spelling.errors = errs(n); a.spelling.level = spellFrom(errs(n)).level; return a; };
+  const r = await scoreCv(CV, { callModel: (() => { const q = [withN(2), withN(9), withN(5)]; return async () => q.shift()!; })() });
+  const f = r.criteria.find((c) => c.id === "spelling")!.fixes;
+  assert.equal(f.length, 1 + 3);
+  assert.equal(f[1], `«${errs(5)[0].quote}» → «${errs(5)[0].correction}»`);
+  assert.deepEqual(Object.keys(r.criteria[5]).sort(), ["fixes", "id", "max", "name", "points", "summary"]);
+});
+
+test("scoreCv: 3 ok; 2 ok + 1 failed still scores (lower level when the two differ); 1 ok + 2 failed fails", async () => {
+  const fail = async () => { throw new ScoreError(502, ERROR_MODEL, "http"); };
+  const calls = (...fs: (() => Promise<ReturnType<typeof answer>>)[]) => { let i = 0; return async () => fs[i++](); };
+  const give = (k: string) => async () => answer({ keywords: k });
+  const level = async (...fs: (() => Promise<ReturnType<typeof answer>>)[]) =>
+    (await scoreCv(CV, { callModel: calls(...fs) })).criteria.find((c) => c.id === "keywords")!.points;
+  const pts = (k: string) => RUBRIC.criteria.find((c) => c.id === "keywords")!.levels.find((l) => l.key === k)!.points;
+  assert.equal(await level(give("alto"), give("alto"), give("bajo")), pts("alto"));
+  assert.equal(await level(give("alto"), fail, give("alto")), pts("alto"));
+  assert.equal(await level(give("alto"), give("bajo"), fail), pts("bajo"));
+  await assert.rejects(level(give("alto"), fail, fail), { status: 502, message: ERROR_MODEL });
+});
+
 test("a contact tag the input did not hold makes the answer unusable; one it held is fine", () => {
-  const raw = JSON.parse(content((c) => (c[2].summary = "Contacto [CORREO] sin error.", c)));
+  const raw = JSON.parse(content((c, sp) => (sp.summary = "Contacto [CORREO] sin error.", c)));
   assert.throws(() => validateEvaluate(raw, "Texto sin contacto"), { status: 502, message: ERROR_MODEL });
   assert.equal(validateEvaluate(raw, "Correo: [CORREO]").spelling.summary, "Contacto [CORREO] sin error.");
+});
+
+test("failed model call logs a short reason line with no CV text, content, key or prompt", async () => {
+  const lines: string[] = [];
+  const real = console.error;
+  console.error = (...a: unknown[]) => { lines.push(a.join(" ")); };
+  try {
+    await withFetch(async () => new Response(JSON.stringify({ choices: [{ finish_reason: "length", message: { content: null } }] })), () => post());
+    await withFetch(async () => ok("secreto del modelo"), () => post());
+  } finally {
+    console.error = real;
+  }
+  const three = (l: string) => [l, l, l]; // one line per failed call, three calls per score
+  assert.deepEqual(lines, [...three("score: model_failed reason=length status=200 finish=length"), ...three("score: model_failed reason=bad_json status=200 finish=none")]);
+  const cvWord = RAW.split(/\s+/).find((w) => w.length > 6) ?? "";
+  assert.ok(cvWord && lines.every((l) => !l.includes(cvWord) && !l.includes("test-key") && !l.includes("secreto")));
 });

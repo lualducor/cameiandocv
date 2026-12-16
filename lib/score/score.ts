@@ -58,7 +58,7 @@ const LEVEL_FIXES: Record<string, string> = {
 const QUOTE_FIXES: Record<ModelCriterionId, (q: string) => string> = {
   keywords: (q) => `Pon este término dentro de una frase que lo sustente: «${q}».`,
   achievements: (q) => `Agrega el resultado, con una cifra o alcance, a: «${q}».`,
-  spelling: (q) => `Corrige el error en: «${q}».`,
+  spelling: (q) => `Corrige el error en: «${q}».`, // not used: spelling shows «quote» → «correction»
   specificity: (q) => `Di dónde, con qué o cuánto en: «${q}».`,
 };
 
@@ -93,7 +93,8 @@ function modelCriterion(id: Exclude<ModelCriterionId, "specificity">, a: ModelAn
   const fixes: string[] = [];
   if (entry.level !== top.key) {
     fixes.push(LEVEL_FIXES[`${id}.${entry.level}`]);
-    for (const q of entry.quotes.slice(0, MAX_QUOTES_SHOWN)) fixes.push(QUOTE_FIXES[id](q));
+    if (id === "spelling") for (const e of (entry.errors ?? []).slice(0, MAX_QUOTES_SHOWN)) fixes.push(`«${e.quote}» → «${e.correction}»`);
+    else for (const q of entry.quotes.slice(0, MAX_QUOTES_SHOWN)) fixes.push(QUOTE_FIXES[id](q));
   }
   return {
     id, name: crit.name, max: crit.weight, summary: entry.summary, fixes,
@@ -113,18 +114,25 @@ function specificity(c: CodeResult, a: ModelAnswer): CriterionResult {
   return { id: "specificity", name: crit.name, max: crit.weight, summary: entry.summary, fixes, points: c.stock.points + level.points };
 }
 
-/** Middle level by points when no two agree. */
+/** Middle level by points when no two agree; with exactly two that disagree, the lower one. */
 export function pickLevel(id: ModelCriterionId, levels: string[]): string {
   const pts = (k: string) => criterion(id).levels.find((l) => l.key === k)!.points;
   const winner = levels.find((l) => levels.filter((x) => x === l).length >= 2);
   if (winner) return winner;
-  return [...levels].sort((a, b) => pts(a) - pts(b))[Math.floor(levels.length / 2)];
+  return [...levels].sort((a, b) => pts(a) - pts(b))[Math.floor((levels.length - 1) / 2)];
 }
 
 export function majority(answers: ModelAnswer[]): ModelAnswer {
   if (answers.length === 1) return answers[0];
   const out = {} as ModelAnswer;
   for (const id of MODEL_CRITERIA) {
+    if (id === "spelling") {
+      // Median of the verified error counts; with two runs the higher count, which matches the lower level when two disagree.
+      const n = (a: ModelAnswer) => a.spelling.errors?.length ?? 0;
+      const median = answers.map(n).sort((x, y) => x - y)[Math.floor(answers.length / 2)];
+      out.spelling = answers.find((a) => n(a) === median)!.spelling;
+      continue;
+    }
     const level = pickLevel(id, answers.map((a) => a[id].level));
     out[id] = (answers.find((a) => a[id].level === level) as ModelAnswer)[id];
   }
@@ -135,7 +143,10 @@ export async function scoreCv(text: string, deps: { callModel: CallModel; runs?:
   const prepared = prepare(text);
   const c = codeCriteria(prepared);
   const runs = deps.runs ?? MODEL_RUNS;
-  const a = majority(await Promise.all(Array.from({ length: runs }, () => deps.callModel(prepared))));
+  const settled = await Promise.allSettled(Array.from({ length: runs }, () => deps.callModel(prepared)));
+  const done = settled.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
+  if (done.length < Math.min(2, runs)) throw (settled.find((r) => r.status === "rejected") as PromiseRejectedResult).reason; // fewer than 2 calls answered
+  const a = majority(done);
   const byId: Record<string, CriterionResult> = {
     keywords: modelCriterion("keywords", a),
     ats_format: codeCriterion("ats_format", c),
