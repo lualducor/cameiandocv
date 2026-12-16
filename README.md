@@ -71,8 +71,8 @@ npm run stability
 
 - `npm test`: unit tests for the scoring module, the rubric, the text cleaning, the PDF text reader and the guards. They make no network call.
 - `npx playwright test`: browser tests against a production build on port 3100 (builds the app first).
-- `npm run guard-check`: against a running server, checks that an oversize body gets 413 and that the 2nd request in an hour gets 429 (start a fresh server with the default limit). Set `SCORE_URL` to the route, for example `SCORE_URL=http://localhost:3000/api/score npm run guard-check`.
-- `npm run stability`: posts each of the five fixtures three times to the route and checks that totals and points do not change. It calls the real model and sends 15 posts, so start the server with `RATE_LIMIT=100 npm run start`. Example: `SCORE_URL=http://localhost:3000/api/score npm run stability`.
+- `npm run guard-check`: against a running server, checks that an oversize body gets 413 and that the 2nd request in an hour gets 429 (run `npm run build`, then start a fresh server with `npm run start` and the default limit). Set `SCORE_URL` to the route, for example `SCORE_URL=http://localhost:3000/api/score npm run guard-check`.
+- `npm run stability`: posts each of the five fixtures three times to the route and checks that totals and points do not change. It calls the real model and sends 15 posts, so run `npm run build`, then start the server with `RATE_LIMIT=100 npm run start`. Example: `SCORE_URL=http://localhost:3000/api/score npm run stability`.
 
 ## Deploy on AWS Amplify
 
