@@ -1,4 +1,4 @@
-# CareerCoach
+# cameiando (CV score entry)
 
 Entry to the AWS "Amplify Your Ideas" competition: a free CV score, 0 to 100, with a breakdown and concrete fixes.
 

@@ -1,7 +1,7 @@
 import "./page.css";
 
 export const metadata = {
-  title: "CareerCoach",
+  title: "cameiando",
   description: "Puntaje gratis de 0 a 100 para tu hoja de vida, con mejoras concretas.",
 };
 
