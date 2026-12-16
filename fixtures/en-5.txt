@@ -1,0 +1,30 @@
+Person Example Five
+Data Analyst
+Email: five.example@example.com
+Phone: +1 415 555 0105
+Denver, Colorado
+
+Professional Summary
+Data analyst with eight years building dashboards and demand models for retail companies. Cut idle inventory by 22% across a chain of 40 stores with an in-house forecasting model.
+
+Work Experience
+Senior Data Analyst, Northern Stores Chain (fictional), 2021 - present
+Designed a demand forecasting model in Python that cut idle inventory by 22% across 40 stores.
+Automated 12 weekly reports in SQL and Power BI, saving the sales team 15 hours a week.
+Trained six analysts on data quality practices.
+Data Analyst, Coastal Supermarkets (fictional), 2018 - 2021
+Built a sales dashboard by category that 30 store managers used every day.
+Found a pricing error in 1,200 products and avoided losses of 85,000 dollars.
+Junior Analyst, Example Data Consulting, 2016 - 2018
+Cleaned and merged four customer databases with more than 300,000 records.
+Prepared monthly sales reports for three clients in the food sector.
+
+Education
+BSc in Statistics, Example University, 2011 - 2015
+Postgraduate Certificate in Data Analytics, Test Institute, 2017
+
+Skills
+Python, SQL, Power BI, time series forecasting, data quality, advanced Excel, presenting results to management.
+
+Languages
+Native English, intermediate Spanish.

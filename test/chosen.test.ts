@@ -1,12 +1,14 @@
+import type { ConverseCommandInput } from "@aws-sdk/client-bedrock-runtime";
 // One test per value chosen for this entry.
 import assert from "node:assert/strict";
 import test from "node:test";
 import { hasExcludedData, hasOddCharacters, isReverseOrder, length, maxPages, sections, stockFindings, wordCount } from "../lib/score/code-criteria.ts";
 import * as K from "../lib/score/constants.ts";
 import { EVALUATE_SCHEMA, callModel } from "../lib/score/model.ts";
+import { toolReply, withBedrock } from "./helpers.ts";
 import { POST } from "../app/api/score/route.ts";
 import { pickLevel } from "../lib/score/score.ts";
-import { experienceYears, headingOf, hasOpenEnd, latestYear, lines, termKey, yearsOf } from "../lib/score/text.ts";
+import { experienceYears, headingOf, hasOpenEnd, lines, termKey, yearsOf } from "../lib/score/text.ts";
 
 test("STOP_WORDS content", () => {
   assert.deepEqual([...K.STOP_WORDS], ("el la los las un una unos unas de del al a en y e o u que con por para su sus lo " +
@@ -31,15 +33,25 @@ test("heading-line rule: trailing colon, at most 6 words, alias match", () => {
 test("year range 1950..2099 and open ends", () => {
   assert.deepEqual(yearsOf("1949 1950 1999 2000 2099 2100"), [1950, 1999, 2000, 2099]);
   assert.deepEqual(yearsOf("2021-2023 y 20215"), [2021, 2023]);
-  for (const w of ["actual", "Presente", "a la fecha", "HOY", "current", "present"]) assert.ok(hasOpenEnd(`2020 - ${w}`), w);
+  for (const w of ["actual", "actualidad", "Presente", "a la fecha", "HOY", "current", "present", "now"]) assert.ok(hasOpenEnd(`2020 - ${w}`), w);
   assert.ok(!hasOpenEnd("actualmente"));
-  assert.equal(latestYear(["2010", "x 2019", "2015 - presente"]), 2019);
+  for (const t of ["2019 - currently", "2019 to date", "2019 a la fecha", "Jan 2019 – Present", "2019 hasta hoy", "2019 until today", "2019 al presente", "2019 — actualidad"]) assert.ok(hasOpenEnd(t), t);
+  for (const t of ["I now lead a team", "Present results to the board", "Maintained current systems", "Diseñé el sistema que hoy usan cinco equipos", "Mejoré el modelo actual", "Currently working at X", "2016 - 2021 current systems", "2019 present results"]) assert.ok(!hasOpenEnd(t), t);
 });
 
-test("experienceYears: null without section or year; open end counts as the latest year written", () => {
-  assert.equal(experienceYears(lines("Habilidades\n2020")), null);
-  assert.equal(experienceYears(lines("Experiencia\nSin fechas")), null);
-  assert.equal(experienceYears(lines("Experiencia\n2015 - actual\nFormación\n2030")), 15);
+test("experienceYears: null without section or year; an open end counts as the current year, never the latest year written", () => {
+  assert.equal(experienceYears(lines("Habilidades\n2020"), 2026), null);
+  assert.equal(experienceYears(lines("Experiencia\nSin fechas"), 2026), null);
+  for (const w of ["present", "actual", "actualidad", "current", "now", "a la fecha", "currently", "to date"]) {
+    assert.equal(experienceYears(lines(`Experiencia\n2015 - ${w}\nFormación\n2019`), 2026), 11, w);
+    assert.equal(experienceYears(lines(`Experiencia\n2015 - ${w}`), 2030), 15, `${w} follows the injected clock`);
+  }
+  assert.equal(experienceYears(lines("Experiencia\n2015 - 2020"), 2026), 5); // closed range: the clock is not used
+  for (const w of ["I now lead a team.", "Present results to the board weekly.", "Maintained current systems.", "Diseñé el sistema que hoy usan cinco equipos.", "Mejoré el modelo actual de reportes."]) {
+    assert.equal(experienceYears(lines(`Experience\n2016 - 2021\n${w}`), 2026), 5, w);
+  }
+  assert.equal(experienceYears(lines("Experience\n2019 - currently"), 2026), 7);
+  assert.equal(experienceYears(lines("Experience\n2019 to date"), 2026), 7);
 });
 
 test("odd-character ranges", () => {
@@ -54,7 +66,7 @@ test("odd-character ranges", () => {
 });
 
 test("not_reverse_order rule", () => {
-  const order = (t: string) => isReverseOrder(lines(`Experiencia\n${t}`));
+  const order = (t: string) => isReverseOrder(lines(`Experiencia\n${t}`), 2026);
   assert.ok(order("Cargo A 2020 - actual\nCargo B 2015 - 2020\nCargo C 2012"));
   assert.ok(!order("Cargo A 2012\nCargo B 2015 - 2020"));
   assert.ok(order("Cargo A 2015 - 2020"));
@@ -105,37 +117,19 @@ test("constants: max_tokens, timeout, limit, runs", () => {
   assert.deepEqual(EVALUATE_SCHEMA.required, ["criteria", "spelling"]);
 });
 
-test("the request carries max_tokens and an abort signal for the timeout", async () => {
-  const real = globalThis.fetch;
-  const key = process.env.OPENROUTER_API_KEY;
-  process.env.OPENROUTER_API_KEY = "test-key";
-  let init: RequestInit | undefined;
-  globalThis.fetch = (async (_u: unknown, i?: RequestInit) => {
-    init = i;
-    return new Response("{}", { status: 500 });
-  }) as typeof fetch;
-  try {
-    await assert.rejects(callModel("texto"));
-    assert.equal(JSON.parse(String(init?.body)).max_tokens, 3000);
-    assert.ok(init?.signal instanceof AbortSignal);
-  } finally {
-    globalThis.fetch = real;
-    if (key === undefined) delete process.env.OPENROUTER_API_KEY;
-    else process.env.OPENROUTER_API_KEY = key;
-  }
+test("the request carries maxTokens and an abort signal for the timeout", async () => {
+  let seen: { input: ConverseCommandInput; signal?: AbortSignal } | undefined;
+  await withBedrock(async (input, o) => { seen = { input, signal: o?.abortSignal }; return toolReply({}); }, () => assert.rejects(callModel("texto")));
+  assert.equal(seen?.input.inferenceConfig?.maxTokens, 3000);
+  assert.ok(seen?.signal instanceof AbortSignal);
 });
 
 test("30 000 character limit: 30 000 passes the check, 30 001 gets 413", async () => {
   let n = 0; // distinct visitor key per request: the default limit is 1 per hour
   const req = (t: string) => new Request("http://x/api/score", { method: "POST", body: t, headers: { "x-forwarded-for": `chosen-${n++}` } });
-  const key = process.env.OPENROUTER_API_KEY;
-  delete process.env.OPENROUTER_API_KEY; // never reach the network
-  try {
-    assert.equal((await POST(req("a".repeat(30001)))).status, 413);
-    assert.equal((await POST(req("a".repeat(30000)))).status, 503);
-  } finally {
-    if (key !== undefined) process.env.OPENROUTER_API_KEY = key;
-  }
+  assert.equal((await POST(req("a".repeat(30001)))).status, 413);
+  const down = async () => { throw Object.assign(new Error("down"), { name: "CredentialsProviderError" }); }; // never reach the network
+  assert.equal((await withBedrock(down, () => POST(req("de la el en y los las del que con por ".repeat(1000).slice(0, 30000))))).status, 502);
 });
 
 test("middle-level tie rule", () => {

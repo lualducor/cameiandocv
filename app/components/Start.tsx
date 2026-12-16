@@ -1,76 +1,95 @@
 "use client";
 
 import { parseFix, wordDiff } from "../lib/fix";
-import type { Dict } from "../lib/i18n";
+import type { Dict, Lang } from "../lib/i18n";
 import { REPO_URL } from "../lib/i18n";
-import { SAMPLE_CV_TEXT } from "../lib/sample-cv";
-import { SAMPLE_RESULT } from "../lib/sample-result";
+import { SAMPLES } from "../lib/samples";
 import Marked from "./Marked";
 import ScoreBar from "./ScoreBar";
 import UploadButton from "./UploadButton";
 
-// The sheet is built from the sample CV's own lines and the stored result's own fixes; a changed fixture fails here, not silently.
-const LINES = SAMPLE_CV_TEXT.split("\n");
-const line = (starts: string) => {
-  const l = LINES.find((x) => x.startsWith(starts));
-  if (!l) throw new Error(`sample CV has no line starting with "${starts}"`);
-  return l;
+// The sheet is built from the sample CV's own lines and the stored result's own fixes (one per language); a changed fixture fails here, not silently.
+type SheetSpec = {
+  role: [string, string, string]; // line start, wrong word, right word
+  stock: string; profile: string; bullet: [string, string, string]; plain: [string, string];
+  fixStock: string; fixBullet: string;
+  heads: [string, string, string];
 };
-const fixOf = (id: string, starts: string) => {
-  const f = SAMPLE_RESULT.criteria.find((c) => c.id === id)?.fixes.find((x) => x.startsWith(starts));
-  if (!f) throw new Error(`stored result has no fix starting with "${starts}"`);
-  return f;
-};
-const quoteNote = (f: string) => {
-  const p = parseFix(f);
-  return p?.kind === "quote" ? p.note : f;
+const SPECS: Record<Lang, SheetSpec> = {
+  es: { role: ["Practicante de analisis", "analisis", "análisis"], stock: "orientada a resultados", profile: "Persona proactiva", bullet: ["- Apoyé en la gestion", "gestion", "gestión"],
+    plain: ["- Responsable de limpiar", "- Colaboré en la actualización"], fixStock: "Cambia la frase", fixBullet: "Agrega el resultado", heads: ["Perfil", "Experiencia", "Habilidades"] },
+  en: { role: ["Data Analysys Intern", "Analysys", "Analysis"], stock: "results-driven", profile: "Proactive and results-driven", bullet: ["- Helped with the managment", "managment", "management"],
+    plain: ["- Responsible for cleaning", "- Attended follow-up"], fixStock: "Replace the phrase", fixBullet: "Add the result", heads: ["Summary", "Experience", "Skills"] },
 };
 
-const NAME = LINES[0];
-const ROLE = line("Practicante de analisis").split(",")[0];
-const ROLE_PARTS = wordDiff(ROLE, ROLE.replace("analisis", "análisis"));
-const PROFILE = line("Persona proactiva").split(".")[0];
-const STOCK = "orientada a resultados";
-const STOCK_NOTE = fixOf("specificity", "Cambia la frase").replace(/\.$/, "");
-const BULLET = line("- Apoyé en la gestion").replace(/^- /, "").replace(/\.$/, "");
-const BULLET_PARTS = wordDiff(BULLET, BULLET.replace("gestion", "gestión"));
-const BULLET_NOTE = quoteNote(fixOf("achievements", "Agrega el resultado"));
-const PLAIN_BULLETS = [line("- Responsable de limpiar"), line("- Colaboré en la actualización")].map((l) => l.replace(/^- /, "").replace(/\.$/, ""));
-const SKILLS = line("Excel").split(",").slice(0, 3).join(",").replace(/,/g, " ·");
-const H = (h: string) => LINES.find((x) => x === h) ?? h;
+function buildSheet(lang: Lang) {
+  const cv = SAMPLES[lang].cv, result = SAMPLES[lang].result, sp = SPECS[lang];
+  const LINES = cv.split("\n");
+  const line = (starts: string) => {
+    const l = LINES.find((x) => x.startsWith(starts));
+    if (!l) throw new Error(`sample CV has no line starting with "${starts}"`);
+    return l;
+  };
+  const fixOf = (id: string, starts: string) => {
+    const f = result.criteria.find((c) => c.id === id)?.fixes.find((x) => x.startsWith(starts));
+    if (!f) throw new Error(`stored result has no fix starting with "${starts}"`);
+    return f;
+  };
+  const quoteNote = (f: string) => {
+    const p = parseFix(f);
+    return p?.kind === "quote" ? p.note : f;
+  };
+  const role = line(sp.role[0]).split(",")[0];
+  const bullet = line(sp.bullet[0]).replace(/^- /, "").replace(/\.$/, "");
+  return {
+    lang, total: result.total,
+    name: LINES[0],
+    roleParts: wordDiff(role, role.replace(sp.role[1], sp.role[2])),
+    profile: line(sp.profile).split(".")[0],
+    stock: sp.stock,
+    stockNote: fixOf("specificity", sp.fixStock).replace(/\.$/, ""),
+    bulletParts: wordDiff(bullet, bullet.replace(sp.bullet[1], sp.bullet[2])),
+    bulletNote: quoteNote(fixOf("achievements", sp.fixBullet)),
+    plain: sp.plain.map((p) => line(p).replace(/^- /, "").replace(/\.$/, "")),
+    skills: line("Excel").split(",").slice(0, 3).join(",").replace(/,/g, " ·"),
+    heads: sp.heads.map((h) => LINES.find((x) => x === h) ?? h),
+  };
+}
+const SHEETS: Record<Lang, ReturnType<typeof buildSheet>> = { es: buildSheet("es"), en: buildSheet("en") };
 
-function Sheet({ t }: { t: Dict }) {
-  const [pre, post] = PROFILE.split(STOCK);
+function Sheet({ t, ui }: { t: Dict; ui: Lang }) {
+  const d = SHEETS[ui]; // the sheet follows the interface language, like the example
+  const [pre, post] = d.profile.split(d.stock);
   return (
     <div className="sheet" role="group" aria-label={t.hero.sheetLabel}>
-      <div className="stamp" aria-label={`${SAMPLE_RESULT.total} ${t.hero.outOf}`}>
-        <span className="stamp-n">{SAMPLE_RESULT.total}</span>
+      <div className="stamp" aria-label={`${d.total} ${t.hero.outOf}`}>
+        <span className="stamp-n">{d.total}</span>
         <span className="stamp-of">{t.hero.outOf}</span>
       </div>
       <div className="sheet-block sheet-head">
-        <span className="sheet-name">{NAME}</span>
-        <span lang="es"><Marked parts={ROLE_PARTS} /></span>
+        <span className="sheet-name">{d.name}</span>
+        <span lang={d.lang}><Marked parts={d.roleParts} /></span>
       </div>
-      <div className="sheet-block" lang="es">
-        <span className="sheet-h">{H("Perfil")}</span>
-        <span>{pre}<mark className="mk-hit">{STOCK}</mark>{post}</span>
-        <span className="sheet-note">↳ {STOCK_NOTE}</span>
+      <div className="sheet-block" lang={d.lang}>
+        <span className="sheet-h">{d.heads[0]}</span>
+        <span>{pre}<mark className="mk-hit">{d.stock}</mark>{post}</span>
+        <span className="sheet-note">↳ {d.stockNote}</span>
       </div>
-      <div className="sheet-block" lang="es">
-        <span className="sheet-h">{H("Experiencia")}</span>
-        <span>· <Marked parts={BULLET_PARTS} /></span>
-        <span className="sheet-note">↳ {BULLET_NOTE}</span>
-        {PLAIN_BULLETS.map((b) => <span key={b}>· {b}</span>)}
+      <div className="sheet-block" lang={d.lang}>
+        <span className="sheet-h">{d.heads[1]}</span>
+        <span>· <Marked parts={d.bulletParts} /></span>
+        <span className="sheet-note">↳ {d.bulletNote}</span>
+        {d.plain.map((b) => <span key={b}>· {b}</span>)}
       </div>
-      <div className="sheet-block" lang="es">
-        <span className="sheet-h">{H("Habilidades")}</span>
-        <span>{SKILLS}</span>
+      <div className="sheet-block" lang={d.lang}>
+        <span className="sheet-h">{d.heads[2]}</span>
+        <span>{d.skills}</span>
       </div>
     </div>
   );
 }
 
-export default function Start({ t, onSample, onFile }: { t: Dict; onSample: () => void; onFile: (f: File) => void }) {
+export default function Start({ t, ui, onSample, onFile }: { t: Dict; ui: Lang; onSample: () => void; onFile: (f: File) => void }) {
   const total = t.measure.rows.reduce((n, r) => n + r.max, 0);
   return (
     <>
@@ -84,7 +103,7 @@ export default function Start({ t, onSample, onFile }: { t: Dict; onSample: () =
           </div>
           <p className="meta">{t.hero.meta}</p>
         </div>
-        <Sheet t={t} />
+        <Sheet t={t} ui={ui} />
       </section>
 
       <section className="block">

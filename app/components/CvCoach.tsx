@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { MAX_BYTES, isValidCvFile, readCv } from "../lib/read-cv";
 import { scoreCv, ScoreError } from "../lib/score-client";
-import { SAMPLE_RESULT } from "../lib/sample-result";
+import { SAMPLES } from "../lib/samples";
 import type { ScoreResult } from "../lib/score-client";
 import { useLang } from "../lib/lang";
 import Header from "./Header";
@@ -16,7 +16,7 @@ type State =
   | { s: "empty" }
   | { s: "reading" }
   | { s: "scoring" }
-  | { s: "result"; r: ScoreResult; stored?: boolean }
+  | { s: "result"; r: ScoreResult; stored?: boolean } // a stored example is chosen again from the interface language at every render
   | { s: "problem"; p: Problem };
 
 export default function CvCoach() {
@@ -35,8 +35,9 @@ export default function CvCoach() {
   }, [st]);
 
   function showSample() {
-    setAnnounce(t.result.announce(SAMPLE_RESULT.total, verdictOf(SAMPLE_RESULT.total, t)));
-    setSt({ s: "result", r: SAMPLE_RESULT, stored: true });
+    const r = SAMPLES[lang].result;
+    setAnnounce(t.result.announce(r.total, verdictOf(r.total, t)));
+    setSt({ s: "result", r, stored: true });
     window.scrollTo(0, 0);
   }
 
@@ -96,10 +97,10 @@ export default function CvCoach() {
           )}
         </Header>
         <main id="main" tabIndex={-1}>
-          {st.s === "empty" && <Start t={t} onSample={showSample} onFile={onFile} />}
+          {st.s === "empty" && <Start t={t} ui={lang} onSample={showSample} onFile={onFile} />}
           {busy && <Loading t={t} reading={st.s === "reading"} />}
           {st.s === "problem" && <ProblemCard p={st.p} t={t} onSample={showSample} onRetry={() => home()} onFile={onFile} />}
-          {result && <Result key={result.stored ? "sample" : "live"} r={result.r} stored={result.stored} t={t} headingRef={heading} />}
+          {result && <Result key={result.stored ? `sample-${lang}` : "live"} r={result.stored ? SAMPLES[lang].result : result.r} stored={result.stored} t={t} ui={lang} headingRef={heading} />}
         </main>
         <footer className="foot">
           <span>{t.footer.left}</span>

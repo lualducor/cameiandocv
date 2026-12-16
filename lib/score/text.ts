@@ -1,5 +1,5 @@
 import {
-  MAX_HEADING_WORDS, OPEN_END_SOURCE, SECTION_ALIASES, SECTION_HEADINGS, STOP_WORDS, TAG_EMAIL, TAG_PHONE, YEAR_SOURCE,
+  MAX_HEADING_WORDS, OPEN_END_SOURCE, SECTION_ALIASES, SECTION_ALIASES_EN, SECTION_HEADINGS, STOP_WORDS, TAG_EMAIL, TAG_PHONE, YEAR_SOURCE,
 } from "./constants.ts";
 import type { SectionId } from "./constants.ts";
 
@@ -7,9 +7,20 @@ import type { SectionId } from "./constants.ts";
 export const EMAIL_RE = /(?<![\p{L}\p{N}._%+-])[\p{L}\p{N}._%+-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/u;
 // Mobile: 10 digits starting with 3, optional +57, separators between groups.
 export const MOBILE_RE = /(?<![\p{N}.,])(?:\+57[ .-]*)?3\d{2}[ .-]?\d{3}[ .-]?\d{4}(?!\p{N})/u;
-// 7 to 10 digits after a label (tel, celular, whatsapp...).
+// UK numbers, any grouping: 020 7946 0958, 07700 900123, 0161-496-0123, 07700900123 (10 or 11 digits starting with 0).
+export const UK_PHONE_RE = /(?<![\p{N}.,])0\d{2,4}[ .-]?\d{3,4}[ .-]?\d{3,4}(?!\p{N})/u;
+// A short area or country code in parentheses, then 7 digits: (415) 555-0132, (601) 234 5678, (1) 234 5678.
+export const PAREN_PHONE_RE = /(?<![\p{N}.,])\(\d{1,4}\)[ .-]?\d{3}[ .-]?\d{2}[ .-]?\d{2}(?!\p{N})/u;
+// International or US style number (English CVs): a "+" country code, "(+57) 1 2345678", or three groups with separators, 10 to 12 digits in all.
+export const INTL_PHONE_RE = /(?<![\p{N}.,])(?:\+\d{1,3}[ .-]?\(?\d{1,4}\)?(?:[ .-]?\d{2,4}){2,3}|\(\+\d{1,3}\)[ .-]?\d(?:[ .-]?\d){6,11}|\(?\d{3}\)?[ .-]\d{3}[ .-]\d{4})(?!\p{N})/u;
+// Anything number-like after a label (tel, teléfono, celular, móvil, whatsapp, phone, mobile, cell): 7 to 15 digits, any grouping or country code.
 const LABELLED_PHONE_RE =
-  /\b(tel[eé]fono|tel|celular|cel|m[oó]vil|whatsapp|fijo)\b([^\n\d]{0,4}?)(?:\+?57[ .-]+)?(\d(?:[ .-]?\d){6,9})(?!\p{N})/giu;
+  /\b(tel[eé]fono|telephone|contacto|contact|llamar|phone|mobile|call|cell|tel|celular|cel|m[oó]vil|whatsapp|fijo|ph|[mt](?=:))\b([^\n\d(+]{0,6})([+(]{0,2}\d[\d ()\-.]{4,22}\d)(?!\p{N})/giu;
+// Any run of 9 to 15 digits, grouped by at most two spaces, dots, hyphens or parentheses in a row, with or without "+". Skipped in phoneShape() when it is money, a date or a year range.
+const SHAPE_PHONE_RE = /(?<!\p{N})(?<!\d[.,])\+?\(?\d(?:[ .\-()]{0,2}\d){8,14}\)?(?!\p{N}|[.,]\d)/gu;
+const MONEY_BEFORE_RE = /(?:[$€£¥]|\b(?:usd|cop|eur|mxn|gbp)\$?)\s*$/i;
+const MONEY_AFTER_RE = /^\s*(?:%|usd\b|cop\b|eur\b|mxn\b|gbp\b|pesos|d[oó]lares|dollars|euros)/i;
+const YEAR_RANGE_RE = /^(?:19|20)\d\d[ .-]+(?:19|20)\d\d$/;
 
 export function normalise(text: string): string {
   return text.replace(/\r\n?/g, "\n").normalize("NFC");
@@ -27,7 +38,22 @@ export function redact(text: string): string {
   return text
     .replace(new RegExp(EMAIL_RE.source, "gu"), TAG_EMAIL)
     .replace(new RegExp(MOBILE_RE.source, "gu"), TAG_PHONE)
-    .replace(LABELLED_PHONE_RE, (_m, label: string, sep: string) => `${label}${sep}${TAG_PHONE}`);
+    .replace(new RegExp(UK_PHONE_RE.source, "gu"), TAG_PHONE)
+    .replace(new RegExp(PAREN_PHONE_RE.source, "gu"), TAG_PHONE)
+    .replace(new RegExp(INTL_PHONE_RE.source, "gu"), TAG_PHONE)
+    .replace(LABELLED_PHONE_RE, (m, label: string, sep: string, run: string) => {
+      const digits = run.replace(/\D/g, "").length;
+      return digits >= 7 && digits <= 15 && !YEAR_RANGE_RE.test(run) ? `${label}${sep}${TAG_PHONE}` : m;
+    })
+    .replace(SHAPE_PHONE_RE, (m, off: number, all: string) => (isOtherNumber(m, all.slice(Math.max(0, off - 6), off), all.slice(off + m.length, off + m.length + 12)) ? m : TAG_PHONE));
+}
+
+// Money, a date or a year range; in doubt a 9 to 15 digit run is a phone (a masked id costs nothing, a leaked phone does).
+function isOtherNumber(run: string, before: string, after: string): boolean {
+  if (MONEY_BEFORE_RE.test(before) || MONEY_AFTER_RE.test(after)) return true;
+  if (/^\d{1,3}(?:[.]\d{3}){2,}$/.test(run)) return true; // 1.200.000.000
+  const groups = run.match(/\d+/g) ?? [];
+  return groups.some((g) => /^(?:19|20)\d\d$/.test(g)) && groups.every((g) => g.length <= 2 || /^(?:19|20)\d\d$/.test(g));
 }
 
 /** The one text every code criterion and the model read. */
@@ -55,7 +81,7 @@ export function termKey(text: string, keepStop = false): string[] {
 
 const HEADING_INDEX = new Map<string, SectionId>();
 for (const id of Object.keys(SECTION_HEADINGS) as SectionId[]) {
-  for (const h of [SECTION_HEADINGS[id], ...(SECTION_ALIASES[id] ?? [])]) {
+  for (const h of [SECTION_HEADINGS[id], ...(SECTION_ALIASES[id] ?? []), ...(SECTION_ALIASES_EN[id] ?? [])]) {
     HEADING_INDEX.set(termKey(h).join(" "), id);
   }
 }
@@ -92,18 +118,12 @@ export function hasOpenEnd(line: string): boolean {
   return new RegExp(OPEN_END_SOURCE).test(folded);
 }
 
-/** Latest year written anywhere in the CV (an open end counts as this, never today's year). */
-export function latestYear(all: string[]): number | null {
-  const ys = all.flatMap(yearsOf);
-  return ys.length ? Math.max(...ys) : null;
-}
-
-export function experienceYears(all: string[]): number | null {
+/** Years of experience; an open end ("present", "actualidad") counts as `now`, the current year. */
+export function experienceYears(all: string[], now: number): number | null {
   const exp = sectionLines(all, "experience");
   if (!exp.found) return null;
   const ys = exp.lines.flatMap(yearsOf);
   if (ys.length === 0) return null;
-  const latest = latestYear(all) as number;
-  const end = exp.lines.some(hasOpenEnd) ? latest : Math.max(...ys);
+  const end = exp.lines.some(hasOpenEnd) ? Math.max(now, ...ys) : Math.max(...ys);
   return end - Math.min(...ys);
 }

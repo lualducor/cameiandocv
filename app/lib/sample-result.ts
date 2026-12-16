@@ -1,21 +1,22 @@
 import type { ScoreResult } from "./score-client";
 
-// Real output of this app for the sample CV, generated 2026-12-15 with rubric version 1; regenerate when the rubric, the sample CV or the scoring code changes.
+// Real output of this app for the sample CV, generated 2026-12-16 with rubric version 1 on Amazon Bedrock (us.amazon.nova-2-lite-v1:0); regenerate when the rubric, the sample CV or the scoring code changes.
 export const SAMPLE_RESULT: ScoreResult = {
-  "total": 57,
+  "lang": "es",
+  "total": 49,
   "criteria": [
     {
       "id": "keywords",
       "name": "Palabras clave",
       "max": 20,
-      "summary": "La hoja declara el cargo de analista de datos junior y nombra Excel, SQL, Python y tableros, pero faltan términos centrales como visualización o análisis de datos en frases que los sustenten.",
+      "summary": "Nombra pocos términos, o solo en una lista suelta sin contexto.",
       "fixes": [
-        "Agrega los términos centrales de tu cargo dentro de frases que cuenten lo que hiciste.",
+        "Nombra más herramientas, métodos y términos de tu cargo, y úsalos dentro de frases, no solo en una lista.",
         "Pon este término dentro de una frase que lo sustente: «Apoyé en la gestion de reportes mensuales para el área comercial.».",
         "Pon este término dentro de una frase que lo sustente: «Responsable de limpiar bases de datos en hojas de cálculo.».",
         "Pon este término dentro de una frase que lo sustente: «Colaboré en la actualización de tableros de ventas.»."
       ],
-      "points": 13
+      "points": 6
     },
     {
       "id": "ats_format",
@@ -29,7 +30,7 @@ export const SAMPLE_RESULT: ScoreResult = {
       "id": "achievements",
       "name": "Logros",
       "max": 20,
-      "summary": "Las líneas de experiencia describen funciones y tareas sin cifras ni alcances de resultado.",
+      "summary": "Todas las líneas de experiencia describen funciones, no resultados con cifras o alcance.",
       "fixes": [
         "Reemplaza la lista de funciones por resultados con cifra o alcance en cada cargo.",
         "Agrega el resultado, con una cifra o alcance, a: «Apoyé en la gestion de reportes mensuales para el área comercial.».",
@@ -42,15 +43,15 @@ export const SAMPLE_RESULT: ScoreResult = {
       "id": "specificity",
       "name": "Lenguaje propio",
       "max": 15,
-      "summary": "Combina líneas con lugar, tarea y herramientas concretas con frases de perfil y habilidades que servirían para cualquier persona.",
+      "summary": "Casi todas las líneas podrían aplicarse a cualquier persona; faltan detalles concretos de dónde, qué, con qué o cuánto.",
       "fixes": [
         "Cambia la frase «orientado a resultados» por algo concreto que hiciste.",
-        "Cambia las líneas que servirían para cualquier persona por algo que diga dónde, qué, con qué o cuánto.",
-        "Di dónde, con qué o cuánto en: «Persona proactiva y orientada a resultados, con ganas de aprender y de crecer en un equipo de datos.».",
-        "Di dónde, con qué o cuánto en: «Participé en reuniones de seguimiento con el equipo.».",
-        "Di dónde, con qué o cuánto en: «Trabajé en equipo con el resto del personal de la tienda.»."
+        "Reescribe el texto con hechos propios: dónde trabajaste, qué hiciste, con qué herramientas y con qué resultado.",
+        "Di dónde, con qué o cuánto en: «Apoyé en la gestion de reportes mensuales para el área comercial.».",
+        "Di dónde, con qué o cuánto en: «Responsable de limpiar bases de datos en hojas de cálculo.».",
+        "Di dónde, con qué o cuánto en: «Participé en reuniones de seguimiento con el equipo.»."
       ],
-      "points": 9
+      "points": 4
     },
     {
       "id": "sections",
@@ -66,21 +67,106 @@ export const SAMPLE_RESULT: ScoreResult = {
       "id": "spelling",
       "name": "Ortografía y gramática",
       "max": 10,
-      "summary": "El texto presenta faltas de tilde en varias palabras y una concordancia verbal incorrecta en una línea de experiencia.",
+      "summary": "Hay errores de ortografía y concordancia en el texto.",
       "fixes": [
-        "Revisa la ortografía y la gramática de todo el texto: hay varios errores.",
-        "«Practicante de analisis de datos» → «Practicante de análisis de datos»",
-        "«Apoyé en la gestion de reportes» → «Apoyé en la gestión de reportes»",
-        "«- Responsable de limpiar bases de datos» → «- Responsable de limpiar bases de datos»"
+        "Corrige los pocos errores de ortografía o gramática que quedan.",
+        "«analisis» → «análisis»",
+        "«gestion» → «gestión»"
       ],
-      "points": 2
+      "points": 6
     },
     {
       "id": "length",
       "name": "Extensión",
       "points": 5,
       "max": 5,
-      "summary": "Tiene 171 palabras (1 página(s)), lo esperado para tus años de experiencia.",
+      "summary": "Tiene 171 palabras (1 página), lo esperado para tus años de experiencia.",
+      "fixes": []
+    }
+  ]
+};
+
+// Real output of this app for the English sample CV, generated 2026-12-16 with rubric version 1 on Amazon Bedrock (us.amazon.nova-2-lite-v1:0); regenerate when the rubric, the sample CV or the scoring code changes.
+export const SAMPLE_RESULT_EN: ScoreResult = {
+  "lang": "en",
+  "total": 49,
+  "criteria": [
+    {
+      "id": "keywords",
+      "name": "Keywords",
+      "max": 20,
+      "summary": "The CV uses few sector terms without context, making the role unclear.",
+      "fixes": [
+        "Name more tools, methods and terms of your role, and use them inside sentences, not only in a list.",
+        "Put this term inside a sentence that backs it up: «Proactive and results-driven person, eager to learn and to grow on a data team.».",
+        "Put this term inside a sentence that backs it up: «Looking for a role as a junior data analyst.».",
+        "Put this term inside a sentence that backs it up: «Helped with the managment of monthly sales reports for the commercial team.»."
+      ],
+      "points": 6
+    },
+    {
+      "id": "ats_format",
+      "name": "Format readable by selection systems",
+      "points": 20,
+      "max": 20,
+      "summary": "The extracted text has an email and a phone number, and reads without odd characters.",
+      "fixes": []
+    },
+    {
+      "id": "achievements",
+      "name": "Achievements",
+      "max": 20,
+      "summary": "All experience lines describe duties without any results or numbers.",
+      "fixes": [
+        "Replace the list of duties with results that carry a number or a scope in each role.",
+        "Add the result, with a number or a scope, to this line: «Helped with the managment of monthly sales reports for the commercial team.».",
+        "Add the result, with a number or a scope, to this line: «Responsible for cleaning databases in spreadsheets.».",
+        "Add the result, with a number or a scope, to this line: «Attended follow-up meetings with the team.»."
+      ],
+      "points": 0
+    },
+    {
+      "id": "specificity",
+      "name": "Own wording",
+      "max": 15,
+      "summary": "Most lines are generic duties that could apply to any role.",
+      "fixes": [
+        "Replace the phrase «results-driven» with something concrete you did.",
+        "Rewrite the text with facts of your own: where you worked, what you did, with which tools and with what result.",
+        "Say where, with what or how much in this line: «Proactive and results-driven person, eager to learn and to grow on a data team.».",
+        "Say where, with what or how much in this line: «Helped with the managment of monthly sales reports for the commercial team.».",
+        "Say where, with what or how much in this line: «Responsible for cleaning databases in spreadsheets.»."
+      ],
+      "points": 4
+    },
+    {
+      "id": "sections",
+      "name": "Sections",
+      "points": 8,
+      "max": 10,
+      "summary": "We found this: personal data the convention leaves out.",
+      "fixes": [
+        "Remove personal data that an English-language CV does not need, such as age, date of birth, marital status or a full home address."
+      ]
+    },
+    {
+      "id": "spelling",
+      "name": "Spelling and grammar",
+      "max": 10,
+      "summary": "The text contains a few spelling errors that need correction.",
+      "fixes": [
+        "Fix the few spelling or grammar errors that remain.",
+        "«managment» → «management»",
+        "«Analysys» → «Analysis»"
+      ],
+      "points": 6
+    },
+    {
+      "id": "length",
+      "name": "Length",
+      "points": 5,
+      "max": 5,
+      "summary": "It has 153 words (1 page), as expected for your years of experience.",
       "fixes": []
     }
   ]

@@ -1,13 +1,14 @@
+import type { ConverseCommandInput } from "@aws-sdk/client-bedrock-runtime";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { POST } from "../app/api/score/route.ts";
-import { ERROR_EMPTY, ERROR_MODEL, ERROR_NO_KEY } from "../lib/score/constants.ts";
-import { EVALUATE_SCHEMA, ScoreError, buildMessages, callModel, validateEvaluate } from "../lib/score/model.ts";
+import { ERROR_EMPTY, ERROR_MODEL, MODEL_ID } from "../lib/score/constants.ts";
+import { EVALUATE_SCHEMA, ScoreError, buildMessages, callModel, knownErrors, validateEvaluate } from "../lib/score/model.ts";
 import { RUBRIC } from "../lib/score/rubric.ts";
 import { majority, scoreCv } from "../lib/score/score.ts";
 import { prepare } from "../lib/score/text.ts";
-import { answer } from "./helpers.ts";
+import { answer, toolReply, withBedrock } from "./helpers.ts";
 
 const RAW = readFileSync(new URL("../fixtures/cv-5.txt", import.meta.url), "utf8");
 const CV = prepare(RAW);
@@ -25,22 +26,7 @@ function content(over: (c: Crit[], sp: Spell) => unknown = (c) => c) {
   return JSON.stringify({ criteria: base, spelling });
 }
 
-async function withFetch<T>(impl: (url: string, init: RequestInit) => Promise<Response>, run: () => Promise<T>, key: string | null = "test-key"): Promise<T> {
-  const real = globalThis.fetch;
-  const prev = process.env.OPENROUTER_API_KEY;
-  if (key === null) delete process.env.OPENROUTER_API_KEY;
-  else process.env.OPENROUTER_API_KEY = key;
-  globalThis.fetch = ((u: string, i: RequestInit) => impl(String(u), i)) as typeof fetch;
-  try {
-    return await run();
-  } finally {
-    globalThis.fetch = real;
-    if (prev === undefined) delete process.env.OPENROUTER_API_KEY;
-    else process.env.OPENROUTER_API_KEY = prev;
-  }
-}
-
-const ok = (c: string) => new Response(JSON.stringify({ choices: [{ message: { content: c } }] }));
+const ok = (c: string) => toolReply(JSON.parse(c));
 let ipN = 0; // a fresh IP per call keeps these tests clear of the rate limit
 const post = (body = RAW) => POST(new Request("http://x/api/score", { method: "POST", body, headers: { "x-forwarded-for": `t${ipN++}` } }));
 
@@ -61,21 +47,28 @@ test("prompt: CV inside the nonce block, no escape, no contact data", () => {
   assert.notEqual(buildMessages("x")[1].content, buildMessages("x")[1].content, "nonce changes per request");
 });
 
-test("request body: model, sampling, schema", async () => {
-  let seen: { url: string; init: RequestInit } | undefined;
-  await withFetch(async (url, init) => { seen = { url, init }; return ok(content()); }, () => callModel(CV));
-  assert.equal(seen?.url, "https://openrouter.ai/api/v1/chat/completions");
-  assert.equal((seen?.init.headers as Record<string, string>).Authorization, "Bearer test-key");
-  const b = JSON.parse(String(seen?.init.body));
-  assert.equal(b.model, RUBRIC.model_id);
-  assert.deepEqual([b.temperature, b.top_p, b.seed, b.max_tokens], [0, 1, 7, 3000]);
-  assert.deepEqual(b.reasoning, { effort: "none", exclude: true });
-  assert.equal(b.response_format.type, "json_schema");
-  assert.equal(b.response_format.json_schema.strict, true);
-  assert.deepEqual(b.response_format.json_schema.schema, EVALUATE_SCHEMA);
+test("request: model, sampling, tool schema, abort signal", async () => {
+  let seen: { input: ConverseCommandInput; signal?: AbortSignal } | undefined;
+  const prev = process.env.BEDROCK_MODEL_ID;
+  delete process.env.BEDROCK_MODEL_ID;
+  try {
+    await withBedrock(async (input, o) => { seen = { input, signal: o?.abortSignal }; return ok(content()); }, () => callModel(CV));
+    assert.equal(seen?.input.modelId, MODEL_ID);
+    assert.equal(seen?.input.modelId, RUBRIC.model_id);
+    assert.deepEqual(seen?.input.inferenceConfig, { maxTokens: 3000, temperature: 0, topP: 1 });
+    assert.deepEqual(seen?.input.toolConfig?.toolChoice, { tool: { name: "evaluate_cv" } });
+    assert.deepEqual(seen?.input.toolConfig?.tools?.[0].toolSpec?.inputSchema?.json, EVALUATE_SCHEMA);
+    assert.ok(seen?.signal instanceof AbortSignal);
+    process.env.BEDROCK_MODEL_ID = "us.amazon.nova-pro-v1:0";
+    await withBedrock(async (input) => { seen = { input }; return ok(content()); }, () => callModel(CV));
+    assert.equal(seen?.input.modelId, "us.amazon.nova-pro-v1:0");
+  } finally {
+    if (prev === undefined) delete process.env.BEDROCK_MODEL_ID;
+    else process.env.BEDROCK_MODEL_ID = prev;
+  }
 });
 
-const bad: [string, () => Promise<Response>][] = [
+const bad: [string, () => Promise<unknown>][] = [
   ["invalid level", async () => ok(content((c) => (c[0].level = "excelente", c)))],
   ["missing criterion", async () => ok(content((c) => c.splice(0, 1)))],
   ["duplicate criterion", async () => ok(content((c) => c.push(c[0])))],
@@ -86,31 +79,23 @@ const bad: [string, () => Promise<Response>][] = [
   ["over-long spelling quote", async () => ok(content((_, sp) => { sp.errors = [{ quote: "a".repeat(101), correction: "b" }]; }))],
   ["spelling error with a wrong type", async () => ok(content((_, sp) => { sp.errors = [{ quote: 5, correction: "b" } as never]; }))],
   ["unknown tag", async () => ok(content((c) => (c[0].summary = "Falta [NOMBRE] aquí.", c)))],
-  ["extra top-level key", async () => ok(JSON.stringify({ ...JSON.parse(content()), extra: "texto del modelo" }))],
+  ["extra top-level key", async () => toolReply({ ...JSON.parse(content()), extra: "texto del modelo" })],
   ["extra key in a criterion", async () => ok(content((c) => (Object.assign(c[0], { bonus: "texto del modelo" }), c)))],
-  ["bad json", async () => ok("{no es json")],
-  ["finish_reason length with null content", async () => new Response(JSON.stringify({ choices: [{ finish_reason: "length", message: { content: null } }] }))],
-  ["finish_reason length even with content", async () => new Response(JSON.stringify({ choices: [{ finish_reason: "length", message: { content: content() } }] }))],
-  ["empty content", async () => ok("  ")],
-  ["non-2xx", async () => new Response("secreto del modelo", { status: 500 })],
+  ["no tool call, text only", async () => ({ ...toolReply({}), output: { message: { role: "assistant", content: [{ text: "secreto del modelo" }] } } })],
+  ["malformed tool use", async () => ({ ...toolReply({}), stopReason: "malformed_tool_use", output: { message: { role: "assistant", content: [{ text: "x" }] } } })],
+  ["stop reason max_tokens with a tool call", async () => toolReply(JSON.parse(content()), "max_tokens")],
+  ["throttled", async () => { throw Object.assign(new Error("Too many requests"), { name: "ThrottlingException" }); }],
+  ["no credentials", async () => { throw Object.assign(new Error("Could not load credentials from any providers"), { name: "CredentialsProviderError" }); }],
   ["timeout", async () => { throw new DOMException("t", "TimeoutError"); }],
   ["network error", async () => { throw new TypeError("fetch failed"); }],
 ];
 for (const [name, impl] of bad) {
   test(`unusable answer gives 502 with the fixed error: ${name}`, async () => {
-    const r = await withFetch(impl, () => post());
+    const r = await withBedrock(impl, () => post());
     assert.equal(r.status, 502);
     assert.deepEqual(await r.json(), { error: ERROR_MODEL });
   });
 }
-
-test("missing key gives 503 and makes no fetch call", async () => {
-  let calls = 0;
-  const r = await withFetch(async () => { calls++; return ok(content()); }, () => post(), null);
-  assert.equal(r.status, 503);
-  assert.deepEqual(await r.json(), { error: ERROR_NO_KEY });
-  assert.equal(calls, 0);
-});
 
 test("empty body gives 400", async () => {
   const r = await post("  \n ");
@@ -119,7 +104,7 @@ test("empty body gives 400", async () => {
 });
 
 test("route returns the scored shape on a good answer", async () => {
-  const r = await withFetch(async () => ok(content()), () => post());
+  const r = await withBedrock(async () => ok(content()), () => post());
   assert.equal(r.status, 200);
   const j = await r.json();
   assert.equal(j.total, 100);
@@ -171,13 +156,38 @@ test("spelling: a quote absent from the text is not counted; duplicates count on
   assert.equal(s.level, "pocos");
 });
 
-test("spelling: median of three verified counts; two runs take the higher count", () => {
+test("spelling: an error counts when more than half of the votes quote it", () => {
   const withN = (n: number) => { const a = answer(); a.spelling.errors = errs(n); a.spelling.level = spellFrom(errs(n)).level; return a; };
   assert.equal(majority([withN(2), withN(9), withN(5)]).spelling.errors!.length, 5);
   assert.equal(majority([withN(9), withN(9), withN(1)]).spelling.errors!.length, 9);
   assert.equal(majority([withN(3), withN(8), withN(12)]).spelling.level, "varios");
-  assert.equal(majority([withN(8), withN(9)]).spelling.level, "muchos"); // two runs: the higher count
+  assert.equal(majority([withN(8), withN(9)]).spelling.errors!.length, 8); // two votes: both must list it
   assert.equal(majority([withN(4)]).spelling.errors!.length, 4);
+  assert.equal(majority([withN(0), withN(0), withN(1), withN(1), withN(0)]).spelling.level, "sin_errores"); // 2 of 5 is not enough
+  assert.equal(majority([withN(0), withN(1), withN(1), withN(1), withN(0)]).spelling.level, "pocos"); // 3 of 5 is
+  // Different errors per vote: one vote's false alarm or miss does not move the level.
+  const pick = (idx: number[]) => { const a = answer(); a.spelling.errors = idx.map((i) => errs(12)[i]); return a; };
+  const m = majority([pick([0, 1, 2, 3]), pick([0, 1, 2]), pick([0, 1, 2, 9])]).spelling;
+  assert.equal(m.errors!.length, 3);
+  assert.equal(m.level, "pocos");
+});
+
+test("spelling: a quote that is a valid word with or without its accent (sé, qué) is a false alarm; a missing accent elsewhere is an error", () => {
+  const t = "Sé trabajar. Recibí la mercancia hoy.";
+  const sp = (errors: { quote: string; correction: string }[]) => validateEvaluate(JSON.parse(content((_, s) => { s.errors = errors; })), t).spelling.errors!;
+  assert.equal(sp([{ quote: "Sé", correction: "Se" }, { quote: "Sé", correction: "se" }]).length, 0);
+  assert.deepEqual(sp([{ quote: "Sé", correction: "Sí" }, { quote: "mercancia", correction: "mercancía" }]).map((e) => e.quote), ["mercancia"]);
+  assert.equal(sp([{ quote: "mercancia", correction: "MERCANCIA" }]).length, 0); // case only
+});
+
+test("spelling: one mistake repeated in many lines is one error, whatever the quote length", () => {
+  const a = words[0], b = words[1];
+  const e = spellFrom([{ quote: `${a} ${b}`, correction: `${a} ${b}!` }, { quote: b, correction: `${b}!` }, { quote: `${a} ${b}`, correction: `${a} x ${b}` }]);
+  assert.equal(e.errors!.length, 2);
+});
+
+test("spelling: a correction equal to the quote is not an error", () => {
+  assert.equal(spellFrom([{ quote: words[0], correction: words[0] }, errs(2)[1]]).errors!.length, 1);
 });
 
 test("spelling: fixes are «quote» → «correction» from the median run, at most MAX_QUOTES_SHOWN", async () => {
@@ -213,13 +223,93 @@ test("failed model call logs a short reason line with no CV text, content, key o
   const real = console.error;
   console.error = (...a: unknown[]) => { lines.push(a.join(" ")); };
   try {
-    await withFetch(async () => new Response(JSON.stringify({ choices: [{ finish_reason: "length", message: { content: null } }] })), () => post());
-    await withFetch(async () => ok("secreto del modelo"), () => post());
+    await withBedrock(async () => toolReply(JSON.parse(content()), "max_tokens"), () => post());
+    await withBedrock(async () => ({ ...toolReply({}), output: { message: { role: "assistant", content: [{ text: "secreto del modelo" }] } } }), () => post());
+    await withBedrock(async () => { throw Object.assign(new Error("secreto del modelo AKIAEXAMPLE"), { name: "CredentialsProviderError" }); }, () => post());
   } finally {
     console.error = real;
   }
-  const three = (l: string) => [l, l, l]; // one line per failed call, three calls per score
-  assert.deepEqual(lines, [...three("score: model_failed reason=length status=200 finish=length"), ...three("score: model_failed reason=bad_json status=200 finish=none")]);
+  const rep = (l: string, n: number) => Array<string>(n).fill(l); // one line per failed attempt: 3 votes x 3 attempts, credentials are not retried
+  assert.deepEqual(lines, [...rep("score: model_failed reason=length status=200 finish=max_tokens", 9), ...rep("score: model_failed reason=empty status=200 finish=tool_use", 9), ...rep("score: model_failed reason=CredentialsProviderError status=0 finish=none", 3)]);
   const cvWord = RAW.split(/\s+/).find((w) => w.length > 6) ?? "";
-  assert.ok(cvWord && lines.every((l) => !l.includes(cvWord) && !l.includes("test-key") && !l.includes("secreto")));
+  assert.ok(cvWord && lines.every((l) => !l.includes(cvWord) && !l.includes("AKIA") && !l.includes("secreto")));
+});
+
+test("callModel retries an unusable answer and throttling, at most twice (a timeout too), and nothing else", async () => {
+  const quiet = console.error;
+  console.error = () => {};
+  try {
+    const throttle = () => Object.assign(new Error("slow down"), { name: "ThrottlingException" });
+    let calls = 0;
+    const out = await withBedrock(async () => {
+      calls++;
+      if (calls === 1) throw throttle();
+      if (calls === 2) return toolReply({});
+      return ok(content());
+    }, () => callModel(CV));
+    assert.equal(calls, 3);
+    assert.equal(out.keywords.level, "alto");
+    for (const [name, fail, want] of [
+      ["always throttled", () => { throw throttle(); }, 3],
+      ["always unusable", async () => toolReply({}), 3],
+      ["credentials", () => { throw Object.assign(new Error("x"), { name: "CredentialsProviderError" }); }, 1],
+      ["timeout", () => { throw Object.assign(new Error("x"), { name: "TimeoutError" }); }, 3], // a timeout is retried, inside the same cap of 2
+    ] as const) {
+      let n = 0;
+      await assert.rejects(withBedrock(async () => { n++; return fail(); }, () => callModel(CV)), { status: 502, message: ERROR_MODEL }, name);
+      assert.equal(n, want, name);
+    }
+  } finally {
+    console.error = quiet;
+  }
+});
+
+test("spelling: words that are always wrong without the accent are counted by code, once each; accented or listed-in-both forms are not", () => {
+  assert.deepEqual(knownErrors("Recibí la mercancia. La MERCANCIA llegó. Gestiones y evaluaciones, tambien.").map((e) => e.quote), ["mercancia", "tambien"]);
+  assert.deepEqual(knownErrors("Atiendo evaluacion y evaluaciones").map((e) => e.correction), ["evaluación"]);
+  assert.equal(knownErrors("la mercancía, gestión, esta página, practico, constructor, version").length, 0);
+});
+
+test("spelling: a known unaccented word counts even when no vote lists it, and only once when a vote does", async () => {
+  const text = `${CV}\nRecibí la mercancia cada semana.`;
+  const none = await scoreCv(text, { callModel: async () => answer() });
+  assert.equal(none.criteria.find((c) => c.id === "spelling")!.points, 6);
+  const listed = answer(); listed.spelling.errors = [{ quote: "mercancia", correction: "mercancía" }];
+  const both = await scoreCv(text, { callModel: async () => listed });
+  assert.equal(both.criteria.find((c) => c.id === "spelling")!.fixes.length, 2); // level fix + one «mercancia» line
+});
+
+test("a timed-out vote is retried once and the score is the same; a vote that times out every time is dropped when two answered", async () => {
+  const quiet = console.error;
+  console.error = () => {};
+  try {
+    const timeout = () => Object.assign(new Error("x"), { name: "TimeoutError" });
+    // Call 1..3 are the first attempts of the three votes (no stagger in tests); calls after are retries of the vote that failed.
+    let n = 0;
+    const one = await withBedrock(async () => { n++; if (n === 1) throw timeout(); return ok(content()); }, () => post());
+    assert.equal(one.status, 200);
+    assert.equal(n, 4); // 3 votes + 1 retry
+    let m = 0;
+    const two = await withBedrock(async () => { m++; if (m === 1 || m === 4 || m === 5) throw timeout(); return ok(content()); }, () => post());
+    assert.equal(two.status, 200); // one vote lost after 3 attempts, two answered
+    assert.equal(m, 5);
+    let k = 0;
+    const lost = await withBedrock(async () => { k++; if (k !== 2) throw timeout(); return ok(content()); }, () => post());
+    assert.equal(lost.status, 502); // only one vote answered: model_failed
+    assert.deepEqual(await lost.json(), { error: ERROR_MODEL });
+  } finally {
+    console.error = quiet;
+  }
+});
+
+test("a score has one time budget: no attempt starts after the deadline", async () => {
+  const quiet = console.error;
+  console.error = () => {};
+  try {
+    let n = 0;
+    await assert.rejects(withBedrock(async () => { n++; throw Object.assign(new Error("x"), { name: "TimeoutError" }); }, () => callModel(CV, "es", Date.now() - 1)), { status: 502 });
+    assert.equal(n, 1); // the first attempt runs, no retry is scheduled past the deadline
+  } finally {
+    console.error = quiet;
+  }
 });

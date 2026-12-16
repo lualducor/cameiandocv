@@ -2,16 +2,20 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { codeCriteria } from "../lib/score/code-criteria.ts";
+import { detectLang } from "../lib/score/lang.ts";
 import { scoreCv } from "../lib/score/score.ts";
 import { prepare } from "../lib/score/text.ts";
 import { answer } from "./helpers.ts";
 
 const read = (f: string) => readFileSync(new URL(`../fixtures/${f}`, import.meta.url), "utf8");
-const expected = JSON.parse(read("expected.json"));
+const expected = { ...JSON.parse(read("expected.json")), ...JSON.parse(read("expected-en.json")) };
+const NAMES = ["cv-1", "cv-2", "cv-3", "cv-4", "cv-5", "cv-6", "cv-7", "en-1", "en-2", "en-3", "en-4", "en-5"];
 
-for (const n of [1, 2, 3, 4, 5]) {
-  test(`cv-${n} code results equal expected.json`, () => {
-    const c = codeCriteria(prepare(read(`cv-${n}.txt`)));
+for (const name of NAMES) {
+  const lang = detectLang(prepare(read(`${name}.txt`)))!;
+  test(`${name} is detected as ${name.startsWith("en") ? "en" : "es"}`, () => assert.equal(lang, name.startsWith("en") ? "en" : "es"));
+  test(`${name} code results equal expected`, () => {
+    const c = codeCriteria(prepare(read(`${name}.txt`)), lang, 2026); // the clock is fixed so the expected values do not age
     assert.deepStrictEqual(
       {
         words: c.words, pages: c.pages, experienceYears: c.experienceYears,
@@ -21,12 +25,13 @@ for (const n of [1, 2, 3, 4, 5]) {
         },
         code_points: { ats_format: c.ats_format.points, sections: c.sections.points, length: c.length.points, specificity_code: c.stock.points },
       },
-      expected[`cv-${n}`],
+      expected[name],
     );
   });
 
-  test(`cv-${n}: total is the sum, within 0..100, fixes follow points`, async () => {
-    const r = await scoreCv(read(`cv-${n}.txt`), { callModel: async () => answer({ keywords: "medio" }) });
+  test(`${name}: total is the sum, within 0..100, fixes follow points`, async () => {
+    const r = await scoreCv(read(`${name}.txt`), { callModel: async () => answer({ keywords: "medio" }) });
+    assert.equal(r.lang, lang);
     assert.equal(r.total, r.criteria.reduce((s, c) => s + c.points, 0));
     assert.ok(r.total >= 0 && r.total <= 100);
     assert.deepEqual(r.criteria.map((c) => c.id), ["keywords", "ats_format", "achievements", "specificity", "sections", "spelling", "length"]);
@@ -41,15 +46,16 @@ for (const n of [1, 2, 3, 4, 5]) {
 test("fixtures hit every code deduction key and the zero-deduction case", () => {
   const seen = new Set<string>();
   let zero = 0;
-  for (const n of [1, 2, 3, 4, 5]) {
-    const d = expected[`cv-${n}`].deductions;
+  for (const name of NAMES) {
+    const d = expected[name].deductions;
     const all = [...d.ats_format, ...d.sections, ...d.length];
     all.forEach((k: string) => seen.add(k));
     if (d.stock_phrase_findings > 0) seen.add("stock_phrase");
     if (all.length === 0 && d.stock_phrase_findings === 0) zero++;
   }
+  // one_page_over: no fixture has it since an open end counts as the current year (cv-4, en-4 now have 12 and 14 years); chosen.test.ts covers it.
   for (const k of ["no_email", "no_phone", "odd_characters", "no_experience", "no_education", "no_skills", "no_summary",
-    "not_reverse_order", "excluded_data", "one_page_over", "two_pages_over", "too_short", "stock_phrase"]) {
+    "not_reverse_order", "excluded_data", "two_pages_over", "too_short", "stock_phrase"]) {
     assert.ok(seen.has(k), k);
   }
   assert.ok(zero >= 1);

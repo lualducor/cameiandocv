@@ -31,3 +31,13 @@ test("sample CV: exactly one code-found stock phrase, the feminine form of 'orie
   const f = stockFindings(lines(prepare(SAMPLE_CV_TEXT)));
   assert.deepEqual(f.map((x) => x.id), ["es-020"]);
 });
+
+test("English sample CV: scores in English, one code-found stock phrase (results-driven), detected as en", async () => {
+  const { SAMPLE_CV_TEXT_EN } = await import("../app/lib/sample-cv.ts");
+  const { detectLang } = await import("../lib/score/lang.ts");
+  assert.equal(detectLang(prepare(SAMPLE_CV_TEXT_EN)), "en");
+  assert.deepEqual(stockFindings(lines(prepare(SAMPLE_CV_TEXT_EN)), "en").map((x) => x.id), ["en-005"]);
+  const r = await scoreCv(SAMPLE_CV_TEXT_EN, { callModel: async () => answer() });
+  assert.equal(r.lang, "en");
+  assert.equal(r.criteria.length, 7);
+});

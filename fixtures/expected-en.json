@@ -1,0 +1,27 @@
+{
+  "en-1": {
+    "words": 69, "pages": 1, "experienceYears": null,
+    "deductions": { "ats_format": ["no_email", "no_phone", "odd_characters"], "sections": ["no_experience", "no_education", "no_skills", "no_summary"], "length": ["too_short"], "stock_phrase_findings": 3 },
+    "code_points": { "ats_format": 4, "sections": 0, "length": 2, "specificity_code": 0 }
+  },
+  "en-2": {
+    "words": 1212, "pages": 3, "experienceYears": 2,
+    "deductions": { "ats_format": [], "sections": ["no_education", "no_skills", "excluded_data"], "length": ["two_pages_over"], "stock_phrase_findings": 1 },
+    "code_points": { "ats_format": 20, "sections": 3, "length": 0, "specificity_code": 4 }
+  },
+  "en-3": {
+    "words": 232, "pages": 1, "experienceYears": 10,
+    "deductions": { "ats_format": ["no_phone"], "sections": ["no_summary"], "length": [], "stock_phrase_findings": 2 },
+    "code_points": { "ats_format": 14, "sections": 9, "length": 5, "specificity_code": 2 }
+  },
+  "en-4": {
+    "words": 972, "pages": 3, "experienceYears": 14,
+    "deductions": { "ats_format": [], "sections": ["not_reverse_order"], "length": [], "stock_phrase_findings": 0 },
+    "code_points": { "ats_format": 20, "sections": 8, "length": 5, "specificity_code": 6 }
+  },
+  "en-5": {
+    "words": 196, "pages": 1, "experienceYears": 10,
+    "deductions": { "ats_format": [], "sections": [], "length": [], "stock_phrase_findings": 0 },
+    "code_points": { "ats_format": 20, "sections": 10, "length": 5, "specificity_code": 6 }
+  }
+}

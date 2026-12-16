@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { parseFix } from "../lib/fix";
 import type { ParsedFix } from "../lib/fix";
-import type { Dict } from "../lib/i18n";
+import type { Dict, Lang } from "../lib/i18n";
 import type { Criterion, ScoreResult } from "../lib/score-client";
 import Marked from "./Marked";
 import ScoreBar from "./ScoreBar";
@@ -37,7 +37,7 @@ function FixItem({ item, checked, onChange }: { item: Item; checked: boolean; on
   );
 }
 
-export default function Result({ r, stored, t, headingRef }: { r: ScoreResult; stored?: boolean; t: Dict; headingRef: React.RefObject<HTMLHeadingElement | null> }) {
+export default function Result({ r, stored, t, ui, headingRef }: { r: ScoreResult; stored?: boolean; t: Dict; ui: Lang; headingRef: React.RefObject<HTMLHeadingElement | null> }) {
   const [done, setDone] = useState<Record<string, boolean>>({});
   const rows = useMemo(
     () =>
@@ -88,15 +88,15 @@ export default function Result({ r, stored, t, headingRef }: { r: ScoreResult; s
           <span className="mono count" aria-live="polite">{t.result.done(count, total)}</span>
         </div>
         <p className="sec lead-sm">{t.result.lead}</p>
-        {t.result.spanishNote && <p className="small lang-note">{t.result.spanishNote}</p>}
+        {r.lang !== ui && <p className="small lang-note">{t.result.langNote(r.lang)}</p>}
         {work.map(({ c, items }) => (
           <section key={c.id} id={`c-${c.id}`} className="card" data-criterion={c.id}>
             <div className="card-head">
               <h3>{c.name}</h3>
               <span className="sec"><span className="mono ink">{c.points}/{c.max}</span> · {t.result.gain(gain(c))}</span>
             </div>
-            <p className="sec card-sum" lang="es">{c.summary}</p>
-            {items.length > 0 && <ul className="fixlist" lang="es">{items.map((i) => <FixItem key={i.key} item={i} checked={!!done[i.key]} onChange={tick(i.key)} />)}</ul>}
+            <p className="sec card-sum" lang={r.lang}>{c.summary}</p>
+            {items.length > 0 && <ul className="fixlist" lang={r.lang}>{items.map((i) => <FixItem key={i.key} item={i} checked={!!done[i.key]} onChange={tick(i.key)} />)}</ul>}
           </section>
         ))}
         {fine.length > 0 && (
@@ -105,7 +105,7 @@ export default function Result({ r, stored, t, headingRef }: { r: ScoreResult; s
             {fine.map(({ c, items }) => (
               <div key={c.id} id={`c-${c.id}`} className="fine-row" data-criterion={c.id}>
                 <div className="fine-line"><span>{c.name}</span><span className="mono nowrap">{c.points}/{c.max}</span></div>
-                {items.length > 0 && <ul className="fixlist" lang="es">{items.map((i) => <FixItem key={i.key} item={i} checked={!!done[i.key]} onChange={tick(i.key)} />)}</ul>}
+                {items.length > 0 && <ul className="fixlist" lang={r.lang}>{items.map((i) => <FixItem key={i.key} item={i} checked={!!done[i.key]} onChange={tick(i.key)} />)}</ul>}
               </div>
             ))}
           </section>

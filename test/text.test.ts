@@ -15,9 +15,10 @@ test("redaction is idempotent", () => {
   assert.equal(redact(once), once);
 });
 
-test("a salary, a year and an unlabelled id number are not redacted", () => {
-  const t = "Salario $1.300.000 en 2021. Cédula 1234567890.";
+test("a salary and a year are not redacted; a 10 digit id number is, as a phone would be", () => {
+  const t = "Salario $1.300.000 en 2021.";
   assert.equal(redact(t), t);
+  assert.equal(redact("Cédula 1234567890."), "Cédula [TELÉFONO].");
 });
 
 test("a CV that writes [CORREO] itself still gets no_email; a real tag counts as found", () => {

@@ -1,0 +1,27 @@
+Person Example Three
+Email: three.example@example.com
+Austin, Texas
+
+Work Experience
+Backend Developer, Harbor Retail Tech (fictional), 2020 - present
+Moved the checkout service from a monolith to microservices on Kubernetes and cut deploy time from 45 minutes to 6.
+Wrote the PostgreSQL migrations and the OAuth2 login flow for the e-commerce app.
+Set up CloudWatch alerts and autoscaling rules for the order API during the holiday season.
+Mentored two junior developers and reviewed about 40 pull requests a month on GitHub.
+Junior Developer, Lone Star Software (fictional), 2016 - 2020
+Built internal reports in Redshift and Airflow for the finance team.
+Automated nightly backups with Terraform and a small Python script.
+Sold the team on adopting dbt for the analytics models.
+I am a team player with extensive experience in backend work.
+
+Education
+BSc in Computer Science, Example State University, 2011 - 2015
+High School Diploma, Central High, 2010
+
+Skills
+Python, Go, SQL, Kubernetes, Terraform, PostgreSQL, Redshift, Airflow, dbt, GitHub Actions, CI/CD, OAuth2, REST design, code review.
+Comfortable with on-call rotations and with writing clear runbooks for the whole team.
+Experience estimating tasks and breaking down tickets for two-week sprints with product managers.
+Regular speaker at the internal tech talks on database indexing and query plans.
+Fluent in English and conversational Spanish for work with the Mexico City office.
+Documentation habit: every service has a README, an architecture note and a dashboard link.

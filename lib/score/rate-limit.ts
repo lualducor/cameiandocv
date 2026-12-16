@@ -6,10 +6,13 @@ export function rateLimit(): number {
 export const RATE_WINDOW_MS = 3_600_000;
 export const RATE_MAX_KEYS = 10_000;
 
-export type RateMap = Map<string, { start: number; count: number }>;
+// Paid failures (a 502 after model calls) per visitor per hour; they give the slot back but count here, so nobody loops paid calls for free.
+export const FAILED_MAX = 3;
+
+export type RateMap = Map<string, { start: number; count: number; failed: number }>;
 
 // shortcut: per-instance memory, best effort; the provider's daily spend cap is the hard limit, move to a shared store if instances multiply
-// Fixed window per IP. Returns seconds to wait when refused, else 0. Every call counts.
+// Fixed window per IP. Returns seconds to wait when refused, else 0. A request takes its slot here (so parallel requests cannot all pass); `release` gives it back when no score was delivered.
 export function hit(map: RateMap, ip: string, now: number): { allowed: boolean; retryAfter: number } {
   for (const [k, v] of map) {
     if (now - v.start >= RATE_WINDOW_MS) map.delete(k);
@@ -18,12 +21,22 @@ export function hit(map: RateMap, ip: string, now: number): { allowed: boolean; 
   let entry = map.get(ip);
   if (!entry) {
     while (map.size >= RATE_MAX_KEYS) map.delete(map.keys().next().value as string);
-    entry = { start: now, count: 0 };
+    entry = { start: now, count: 0, failed: 0 };
     map.set(ip, entry);
   }
-  entry.count++;
-  if (entry.count <= rateLimit()) return { allowed: true, retryAfter: 0 };
+  if (entry.count < rateLimit() && entry.failed < Math.max(FAILED_MAX, rateLimit())) {
+    entry.count++;
+    return { allowed: true, retryAfter: 0 };
+  }
   return { allowed: false, retryAfter: Math.max(1, Math.ceil((entry.start + RATE_WINDOW_MS - now) / 1000)) };
+}
+
+/** Gives the slot back: the request was refused or failed. `paid` = model calls were made, which count toward FAILED_MAX. */
+export function release(map: RateMap, ip: string, paid: boolean): void {
+  const entry = map.get(ip);
+  if (!entry) return;
+  if (entry.count > 0) entry.count--;
+  if (paid) entry.failed++;
 }
 
 // "1.2.3.4:5678" or "[2001:db8::1]:5678" -> the address alone.

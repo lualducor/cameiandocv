@@ -36,8 +36,8 @@ test("plain: a line with no «» pair stays as it is, and a quote-only sentence 
   assert.equal(parseFix("Cambia la frase «orientado a resultados» por algo concreto que hiciste.")?.kind, "plain");
 });
 
-test("stored sample result: exactly one fix is hidden and none is lost", () => {
+test("stored sample result: 17 fixes, none hidden (a fix whose before and after are equal would be) and none lost", () => {
   const all = SAMPLE_RESULT.criteria.flatMap((c) => c.fixes);
   assert.equal(all.length - all.filter((f) => parseFix(f) === null).length, 17);
-  assert.equal(all.filter((f) => parseFix(f) === null).length, 1);
+  assert.equal(all.filter((f) => parseFix(f) === null).length, 0);
 });

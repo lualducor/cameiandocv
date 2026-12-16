@@ -1,0 +1,72 @@
+Person Example Four
+Email: four.example@example.com
+Phone: +44 20 7946 0958
+London, United Kingdom
+
+Professional Summary
+Operations coordinator with ten years in logistics and supply planning across retail and food distribution.
+
+Work Experience
+Operations Coordinator, Northern Foods (fictional), 2015 - 2018
+Led the document filing in the sales area and kept the company email up to date with treasury.
+Led the daily invoicing in the logistics area and kept checklists up to date with accounting.
+Led the inventory control in the customer care area and kept weekly reports up to date with logistics.
+Reduced onboarding time by 30% accross three regions after rewriting the training plan.
+Led the stock entry and exit records in the warehouse area and kept standard forms up to date with purchasing.
+Led the account reconciliation in the accounting area and kept shared folders up to date with dispatch.
+Led the delivery scheduling in the operations area and kept a ticket queue up to date with billing.
+Led the quote follow-up in the treasury area and kept a spreadsheet up to date with sales.
+Led the supplier database updates in the dispatch area and kept the company email up to date with treasury.
+Led the customer service in the billing area and kept checklists up to date with accounting.
+Led the document filing in the sales area and kept weekly reports up to date with logistics.
+Led the daily invoicing in the logistics area and kept the internal system up to date with warehouse.
+Led the inventory control in the customer care area and kept standard forms up to date with purchasing.
+Led the order review in the purchasing area and kept shared folders up to date with dispatch.
+Led the stock entry and exit records in the warehouse area and kept a ticket queue up to date with billing.
+Led the account reconciliation in the accounting area and kept a spreadsheet up to date with sales.
+Led the delivery scheduling in the operations area and kept the company email up to date with treasury.
+Led the quote follow-up in the treasury area and kept checklists up to date with accounting.
+Senior Operations Coordinator, Harbour Logistics (fictional), 2019 - present
+Prepared the stock entry and exit records for the dispatch team using standard forms and agreed the steps with purchasing.
+Prepared the account reconciliation for the billing team using shared folders and agreed the steps with dispatch.
+Prepared the delivery scheduling for the sales team using a ticket queue and agreed the steps with billing.
+Prepared the quote follow-up for the logistics team using a spreadsheet and agreed the steps with sales.
+Prepared the supplier database updates for the customer care team using the company email and agreed the steps with treasury.
+Prepared the customer service for the purchasing team using checklists and agreed the steps with accounting.
+Prepared the document filing for the warehouse team using weekly reports and agreed the steps with logistics.
+Prepared the daily invoicing for the accounting team using the internal system and agreed the steps with warehouse.
+Prepared the inventory control for the operations team using standard forms and agreed the steps with purchasing.
+Prepared the order review for the treasury team using shared folders and agreed the steps with dispatch.
+Prepared the stock entry and exit records for the dispatch team using a ticket queue and agreed the steps with billing.
+Prepared the account reconciliation for the billing team using a spreadsheet and agreed the steps with sales.
+Prepared the delivery scheduling for the sales team using the company email and agreed the steps with treasury.
+Prepared the quote follow-up for the logistics team using checklists and agreed the steps with accounting.
+Prepared the supplier database updates for the customer care team using weekly reports and agreed the steps with logistics.
+Prepared the customer service for the purchasing team using the internal system and agreed the steps with warehouse.
+Prepared the document filing for the warehouse team using standard forms and agreed the steps with purchasing.
+Prepared the daily invoicing for the accounting team using shared folders and agreed the steps with dispatch.
+Planning Analyst, Greenfield Supply (fictional), 2012 - 2015
+Supported the supplier database updates across operations and shared the company email with treasury every week.
+Supported the customer service across treasury and shared checklists with accounting every week.
+Supported the document filing across dispatch and shared weekly reports with logistics every week.
+Supported the daily invoicing across billing and shared the internal system with warehouse every week.
+Supported the inventory control across sales and shared standard forms with purchasing every week.
+Supported the order review across logistics and shared shared folders with dispatch every week.
+Supported the stock entry and exit records across customer care and shared a ticket queue with billing every week.
+Supported the account reconciliation across purchasing and shared a spreadsheet with sales every week.
+Supported the delivery scheduling across warehouse and shared the company email with treasury every week.
+Supported the quote follow-up across accounting and shared checklists with accounting every week.
+Supported the supplier database updates across operations and shared weekly reports with logistics every week.
+Supported the customer service across treasury and shared the internal system with warehouse every week.
+Supported the document filing across dispatch and shared standard forms with purchasing every week.
+Supported the daily invoicing across billing and shared shared folders with dispatch every week.
+Supported the inventory control across sales and shared a ticket queue with billing every week.
+Supported the order review across logistics and shared a spreadsheet with sales every week.
+Supported the stock entry and exit records across customer care and shared the company email with treasury every week.
+Supported the account reconciliation across purchasing and shared checklists with accounting every week.
+
+Education
+BA in Business Administration, Example University, 2008 - 2012
+
+Skills
+Supply planning, Excel, SQL, reporting, vendor management.

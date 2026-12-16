@@ -1,6 +1,7 @@
-import { ERROR_EMPTY, ERROR_MODEL, ERROR_TOO_LONG, ERROR_TOO_SHORT, ERROR_TYPE, MAX_CHARS, MIN_CHARS } from "../../../lib/score/constants.ts";
+import { ERROR_EMPTY, ERROR_LANG, ERROR_MODEL, ERROR_TOO_LONG, ERROR_TOO_SHORT, ERROR_TYPE, MAX_CHARS, MIN_CHARS } from "../../../lib/score/constants.ts";
+import { detectLang } from "../../../lib/score/lang.ts";
 import { ScoreError, callModel } from "../../../lib/score/model.ts";
-import { clientIp, hit } from "../../../lib/score/rate-limit.ts";
+import { clientIp, hit, release } from "../../../lib/score/rate-limit.ts";
 import type { RateMap } from "../../../lib/score/rate-limit.ts";
 import { scoreCv } from "../../../lib/score/score.ts";
 import { prepare } from "../../../lib/score/text.ts";
@@ -28,9 +29,8 @@ async function readCapped(request: Request): Promise<string | null> {
   }
 }
 
-async function score(request: Request, ip: string): Promise<Response> {
-  const rate = hit(visits, ip, Date.now()); // first: every request counts
-  if (!rate.allowed) return Response.json({ error: ERROR_RATE }, { status: 429, headers: { "Retry-After": String(rate.retryAfter) } });
+/** Only a delivered score keeps the visitor's slot; `paid` is set once model calls start. */
+async function answer(request: Request, state: { paid: boolean }): Promise<Response> {
   const type = request.headers.get("content-type");
   if (type !== null && !type.trim().toLowerCase().startsWith("text/plain")) return Response.json({ error: ERROR_TYPE }, { status: 415 });
   if (Number(request.headers.get("content-length")) > MAX_BODY_BYTES) return Response.json({ error: ERROR_TOO_LONG }, { status: 413 });
@@ -38,13 +38,26 @@ async function score(request: Request, ip: string): Promise<Response> {
   if (text === null) return Response.json({ error: ERROR_TOO_LONG }, { status: 413 });
   if (!text.trim()) return Response.json({ error: ERROR_EMPTY }, { status: 400 });
   if (text.length > MAX_CHARS) return Response.json({ error: ERROR_TOO_LONG }, { status: 413 });
-  if (prepare(text).trim().length < MIN_CHARS) return Response.json({ error: ERROR_TOO_SHORT }, { status: 400 });
+  const prepared = prepare(text);
+  if (prepared.trim().length < MIN_CHARS) return Response.json({ error: ERROR_TOO_SHORT }, { status: 400 });
+  const lang = detectLang(prepared); // by code, no model call
+  if (!lang) return Response.json({ error: ERROR_LANG, code: "unsupported_language" }, { status: 422 });
+  state.paid = true;
   try {
-    return Response.json(await scoreCv(text, { callModel }));
+    return Response.json(await scoreCv(text, { callModel, lang }));
   } catch (e) {
     const err = e instanceof ScoreError ? e : new ScoreError(502, ERROR_MODEL);
     return Response.json({ error: err.message }, { status: err.status });
   }
+}
+
+async function score(request: Request, ip: string): Promise<Response> {
+  const rate = hit(visits, ip, Date.now()); // takes the slot first, so parallel requests cannot all pass
+  if (!rate.allowed) return Response.json({ error: ERROR_RATE }, { status: 429, headers: { "Retry-After": String(rate.retryAfter) } });
+  const state = { paid: false };
+  const res = await answer(request, state);
+  if (!res.ok) release(visits, ip, state.paid); // refused (400, 413, 415, 422) or failed (502): no score was delivered
+  return res;
 }
 
 // Node.js runtime is the default; `export const runtime` is refused with cacheComponents on.

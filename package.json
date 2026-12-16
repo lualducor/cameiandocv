@@ -12,6 +12,7 @@
     "guard-check": "node scripts/guard-check.mjs"
   },
   "dependencies": {
+    "@aws-sdk/client-bedrock-runtime": "^3.1191.0",
     "mammoth": "1.13.1",
     "next": "16.5.1",
     "pdfjs-dist": "6.5.438",

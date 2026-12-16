@@ -1,11 +1,12 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import type { Dict } from "../lib/i18n";
 import UploadButton from "./UploadButton";
 
 export type Problem =
   | { kind: "rate"; minutes: number | null }
-  | { kind: "unavailable" | "network" | "tooLarge" | "unreadable" | "invalid" }
+  | { kind: "unavailable" | "network" | "tooLarge" | "unreadable" | "invalid" | "language" }
   | { kind: "server"; msg: string };
 
 const ICON: Record<string, React.ReactNode> = {
@@ -14,11 +15,20 @@ const ICON: Record<string, React.ReactNode> = {
   network: <><path d="M7 18h10a4 4 0 0 0 .6-7.95A6 6 0 0 0 6 9.5 4.3 4.3 0 0 0 7 18z" /><path d="M4 4l16 16" /></>,
   tooLarge: <><path d="M7 3h7l5 5v13H7z" /><path d="M14 3v5h5" /><path d="M13 12v4M13 18.5v.01" /></>,
   unreadable: <><path d="M7 3h7l5 5v13H7z" /><path d="M14 3v5h5" /><path d="M10.5 13l4 4M14.5 13l-4 4" /></>,
+  language: <><path d="M7 3h7l5 5v13H7z" /><path d="M14 3v5h5" /><path d="M9.5 14h5M9.5 17h3" /></>,
   invalid: <><path d="M7 3h7l5 5v13H7z" /><path d="M14 3v5h5" /><path d="M13 12v4M13 18.5v.01" /></>,
   server: <><circle cx="12" cy="12" r="9" /><path d="M12 7v6M12 16.5v.01" /></>,
 };
 
+const SLOW_AFTER_MS = 15_000;
+
 export function Loading({ t, reading }: { t: Dict; reading: boolean }) {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (reading) return;
+    const id = setTimeout(() => setSlow(true), SLOW_AFTER_MS);
+    return () => clearTimeout(id);
+  }, [reading]);
   const steps = [
     { text: t.states.loading.read, mark: reading ? "→" : "✓", on: reading, done: !reading },
     { text: t.states.loading.score, mark: reading ? "·" : "→", on: !reading, done: false },
@@ -35,6 +45,7 @@ export function Loading({ t, reading }: { t: Dict; reading: boolean }) {
         ))}
       </ol>
       <span className="small">{t.states.loading.note}</span>
+      {slow && <span className="small">{t.states.loading.slow}</span>}
     </div>
   );
 }
@@ -43,7 +54,7 @@ export function ProblemCard({ p, t, onSample, onRetry, onFile }: { p: Problem; t
   const s = t.states;
   const head = p.kind === "rate" ? s.rate.title : p.kind === "server" ? s.server.title : s[p.kind].title;
   const body = p.kind === "rate" ? s.rate.body(p.minutes) : p.kind === "server" ? p.msg : s[p.kind].body;
-  const pick = p.kind === "tooLarge" || p.kind === "unreadable" || p.kind === "invalid";
+  const pick = p.kind === "tooLarge" || p.kind === "unreadable" || p.kind === "invalid" || p.kind === "language";
   return (
     <div className="state-card" role="alert">
       <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">{ICON[p.kind]}</svg>

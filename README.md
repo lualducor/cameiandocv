@@ -1,8 +1,8 @@
 # cameiandocv
 
-cameiandocv is a one-page web app in Spanish for job seekers in Colombia and Latin America. A visitor uploads a CV (PDF or DOCX) or clicks a sample, and gets a score from 0 to 100 with seven criteria and concrete fixes. There is no sign-in and no database.
+cameiandocv is a one-page web app for job seekers (interface in English and Spanish) that scores CVs written in Spanish or English. A visitor uploads a CV (PDF or DOCX) or clicks a sample, and gets a score from 0 to 100 with seven criteria and concrete fixes, written in the language of the CV. There is no sign-in and no database.
 
-Live: https://careercoach.amplify.app
+Live: https://cameiando.amplify.app
 
 The fixture CVs and the sample CV are invented people.
 
@@ -21,7 +21,8 @@ result <---------------------------------- JSON: total + criteria + fixes
 
 - In the browser: the page reads the PDF (`pdfjs-dist`) or DOCX (`mammoth`) to plain text. The file itself is never uploaded.
 - On the server: one POST of plain text (`text/plain`) to `/api/score`. The route runs the code criteria, calls the model, and returns the result.
-- The sample button shows a stored result of this app for the sample CV (`app/lib/sample-result.ts`); it makes no request. Only uploads call the route.
+- The sample button shows a stored result of this app for the sample CV (`app/lib/sample-result.ts`); it makes no request. There are two stored examples, one per language (an invented Spanish CV and an invented English one), and the one shown follows the interface language. Only uploads call the route.
+- Language of the CV: the route decides it by code, with no model call (`lib/score/lang.ts`): it counts common function words of Spanish and of English in the cleaned text. The language needs at least 12 function words and at least 3 times the count of the other language; Portuguese markers veto Spanish. A text that is too short, mixed or in another language gets `422` and the page shows "We score CVs written in Spanish or English". The result carries `lang` (`es` or `en`); the summaries and fixes are written in that language, whatever the interface language is, and the page says so when the two differ. The rubric (seven criteria, same points) is the same in both languages; what changes is the wording (model prompt, level descriptions, expected section names, stock-phrase list, spelling pass, the texts the code writes). English wording of the rubric is in `lib/score/rubric.ts` (`criterionText`); a photo cannot be seen in extracted text, so it is not checked.
 - The page is static. Only `/api/score` runs on the server.
 
 ## The rubric
@@ -38,7 +39,7 @@ The rubric is public and versioned in this repo: [`rubric/cv-score.yaml`](rubric
 | `spelling` | 10 | model lists the errors; code verifies and counts them |
 | `length` | 5 | code |
 
-Total: 100. For `keywords`, `achievements` and `specificity` the model picks a level. For `spelling` the level comes from the count of verified errors. The points of each level are fixed in the rubric file.
+Total: 100. For `keywords`, `achievements` and `specificity` the model picks a level. For `spelling` the level comes from the count of verified distinct errors: 0 errors is `sin_errores` (10), 1 to 3 `pocos` (6), 4 to 8 `varios` (2), more than 8 `muchos` (0); these thresholds are `SPELLING_LEVEL_MAX_ERRORS` in `lib/score/constants.ts`. The points of each level are fixed in the rubric file.
 
 ## Run it locally
 
@@ -48,17 +49,17 @@ Prerequisites: Node 24 and npm.
 npm ci
 ```
 
-Create `.env.local` in the repo root with one variable. Put your own key as the value.
-
-```
-OPENROUTER_API_KEY=
-```
+The model runs on Amazon Bedrock and there is no key to store. The AWS SDK finds credentials through its default provider chain. Locally, sign in and pick the profile and Region, then start the app:
 
 ```bash
+export AWS_PROFILE=careercoach
+export AWS_REGION=us-east-2
 npm run dev
 ```
 
-Open http://localhost:3000. Without the key, `POST /api/score` answers `503` and the message says the service is not configured. The key is read on each request, never at start-up. `RATE_LIMIT` (a positive integer, default 1) raises the limit for local test runs only; leave it unset in production.
+Optional variables: `BEDROCK_REGION` (wins over `AWS_REGION`; default `us-east-2`) and `BEDROCK_MODEL_ID` (default pinned in `lib/score/constants.ts`). The model id is read on each request; the region is read once, when the Bedrock client is first built, and kept for the life of the process, so changing `BEDROCK_REGION` needs a restart.
+
+Open http://localhost:3000. Without credentials or without access to the model, `POST /api/score` answers `502` with the fixed error message. `RATE_LIMIT` (a positive integer, default 1) raises the limit for local test runs only; leave it unset in production.
 
 ## Tests
 
@@ -71,24 +72,24 @@ npm run stability
 
 - `npm test`: unit tests for the scoring module, the rubric, the text cleaning, the PDF text reader and the guards. They make no network call.
 - `npx playwright test`: browser tests against a production build on port 3100 (builds the app first).
-- `npm run guard-check`: against a running server, checks that an oversize body gets 413 and that the 2nd request in an hour gets 429 (run `npm run build`, then start a fresh server with `npm run start` and the default limit). Set `SCORE_URL` to the route, for example `SCORE_URL=http://localhost:3000/api/score npm run guard-check`.
-- `npm run stability`: posts each of the five fixtures three times to the route and checks that totals and points do not change. It calls the real model and sends 15 posts, so run `npm run build`, then start the server with `RATE_LIMIT=100 npm run start`. Example: `SCORE_URL=http://localhost:3000/api/score npm run stability`.
+- `npm run guard-check`: against a running server, checks that an oversize body gets 413, that a refused input does not use the hour, and that valid requests end in 429: with credentials after one delivered score, without credentials after three failed ones (`502,502,502,429`) (run `npm run build`, then start a fresh server with `npm run start` and the default limit). Set `SCORE_URL` to the route, for example `SCORE_URL=http://localhost:3000/api/score npm run guard-check`.
+- `npm run stability`: posts each fixture three times to the route and checks that totals, points and `lang` do not change; it prints `stable N/7` for the seven Spanish fixtures and `stable N/5` for the five English ones (`LANGS=es` or `LANGS=en` runs one set). It calls the real model on Bedrock (`AWS_PROFILE` and `AWS_REGION` must be in the server's environment) and sends 36 posts, 108 model calls or more, so run `npm run build`, then start the server with `RATE_LIMIT=1000 npm run start`. Example: `SCORE_URL=http://localhost:3000/api/score npm run stability`.
 
 ## Deploy on AWS Amplify
 
 The app uses the new AWS Amplify (Gen 3): `amplify.jsonc` and the `aws amplifygen3` CLI. Commands used:
 
 ```bash
-aws amplifygen3 app get --app careercoach
-aws amplifygen3 deploy --app careercoach --region us-east-2
+aws amplifygen3 app get --app cameiando
+aws amplifygen3 deploy --app cameiando --region us-east-2
 ```
 
 Add `--profile <name>` if you use a named AWS CLI profile. The first deploy creates the app. The build runs `npm ci` and `npx @aws-amplifygen3/adapter-nextjs` as set in `amplify.jsonc`.
 
-Set the model key as a secret, then deploy again (the value takes effect on the next deployment). The command asks for the value with a hidden prompt, so the key stays out of the shell history:
+The model needs no secret. On Amplify, the app receives `BEDROCK_REGION` (and `BEDROCK_MODEL_ID` when the integration names one model) and the environment's role. Give the app access to the model with the Bedrock integration (named here, to be run by the owner with the inference profile ARN of the chosen model):
 
 ```bash
-aws amplifygen3 var set OPENROUTER_API_KEY --secret
+aws amplifygen3 integration connect bedrock
 ```
 
 The page is static. Only the score route uses compute.
@@ -105,26 +106,26 @@ The list of installed skills (`aws agent-toolkit list-installed-skills`) was rec
 
 ## Privacy and limits
 
-- CV text is processed in memory. It is not stored and not logged. Server log lines hold only a reason code, an HTTP status and a finish reason.
-- Email addresses and phone numbers are replaced by `[CORREO]` and `[TELÉFONO]` before the model call.
+- CV text is processed in memory. It is not stored and not logged. Server log lines hold only a reason code, an HTTP status and a finish reason for a failed call, and the token counts of a good one (`model_ok in=N out=N`).
+- Email addresses and phone numbers are masked as `[CORREO]` and `[TELÉFONO]` before the model call, by code and with no model involved. Phones covered: any number after a label (`Tel`, `Teléfono`, `Celular`, `Móvil`, `WhatsApp`, `Phone`, `Mobile`, `Cell`, `Contacto`, `Contact`, `Call`, `Llamar`, `Ph`, `M:`, `T:`), a country code with `+` or in parentheses, Colombian mobiles and landlines, UK numbers in any grouping, US formats, and by shape any run of 9 to 15 digits grouped by single spaces, dots, hyphens or parentheses (a masked id number is accepted, a leaked phone is not). Money, dates, year ranges, percentages and counts such as `1,200 tickets` are left alone. The limit: a bare 7 or 8 digit local number with no label, a number split by double spaces or other marks, and any phone written in words are not recognised, so the page promises only the numbers we recognise.
 - Limits: 200,000 bytes of request body, 30,000 characters of text, at least 200 characters after cleaning. PDF and DOCX are read in the browser.
-- Rate limit: 1 uploaded CV score per hour per visitor (the stored sample result is outside it). The counter lives in memory of each server instance, so the limit is best-effort.
-- The hard limit on spend is the daily limit set on the model provider's key.
+- Rate limit: 1 delivered score per hour per visitor (the stored sample result is outside it). A refused input (400, 413, 415, 422) or a server failure (502) does not use the hour. A failure after model calls counts toward a separate cap of 3 per visitor per hour, after which the visitor gets 429 like after a delivered score. The counters live in memory of each server instance, so the limits are best-effort.
+- The hard limit on spend is the spend limit of the AWS project (AWS Settings > Billing).
 
 ## The model
 
-- Provider: OpenRouter. Model id, pinned in `lib/score/constants.ts`: `deepseek/deepseek-v4.1-flash-1214`.
-- Temperature 0, top_p 1, seed 7, reasoning off, strict JSON schema.
-- Three model calls per score. Two good answers are enough; one is not. The middle answer wins for each criterion.
-- Spelling is counted in code: the model lists each error as a quote and a correction, and code keeps only quotes that appear in the text. The count sets the level (0, 1-3, 4-8, more than 8).
+- Provider: Amazon Bedrock, Converse API. Model: Amazon Nova 2 Lite, inference profile `us.amazon.nova-2-lite-v1:0` in `us-east-2`, pinned in `lib/score/constants.ts` (`BEDROCK_MODEL_ID` overrides it).
+- Temperature 0, top_p 1, topK 1, output forced through one tool call whose input schema is the JSON schema of the answer (tool use validated more often than a JSON-only prompt in our runs).
+- Three model calls per score, started 0.4 s apart. Each call is retried up to twice, with backoff, when the answer fails validation, Bedrock throttles it or it times out at 20 s (never on a credential error); one cap of two retries covers all three causes. Two good answers are enough; one is not. A score has one time budget of 55 s: no attempt starts after it and the last one is cut to the time left. Without the budget the worst case would be 63 s (three attempts of 20 s, backoff up to 2.25 s, 0.8 s of vote stagger); with it, about 55 s. The page waits up to 58 s, longer than the server's budget and under the platform's 60 s request limit, so a slow score ends with the server's own error; after 15 s the loading card adds "This can take up to a minute". The repository does not state the platform's request limit, so 60 s is an assumption to check against the Amplify compute limit before the deploy. The middle answer wins for each criterion.
+- Spelling is decided in code: the model lists each error as a quote and a correction; code keeps only quotes that appear in the text and whose correction differs (case aside), reduces each to the words that differ from the correction (so `Fui responsable de el archivo` and `Fui responsable de el control` are the one error `de el` > `del`), drops a quote that is a word valid with and without its accent (`sé`, `qué`, `más`; list `DIACRITIC_WORDS` in `lib/score/constants.ts`, so a correct `Sé trabajar en equipo` is never an error, at the cost that a real `mas` for `más` is not counted), and counts an error when more than half of the votes list it. Code also finds by itself the words that are always wrong without their accent (`mercancia`, `gestion`, `analisis`, `informacion`; the fixed list `ALWAYS_ACCENTED` in `lib/score/constants.ts`, never a word that exists in both forms) because the model misses a lone missing accent in most votes. The same wrong word repeated in several lines counts once (it favours the writer). English CVs get the same pass with the fixed list `ALWAYS_MISSPELLED_EN` (about 50 common misspellings, counted once each). That count sets the level (0, 1-3, 4-8, more than 8).
 
-Score stability, measured on the five fixtures: every fixture gave the same total and the same points on every run (totals 16, 42, 71, 51 and 100; `stable 5/5`). cv-2 and cv-4 were also run six times each with the same result. This does not make the score a fixed function of the text. The spelling count of cv-2 and cv-4 is 4, one above the 3/4 threshold. A different model answer that lists 3 errors would move the spelling criterion by 4 points on those two CVs. A different model answer can move any criterion that sits at a threshold.
+Score stability, final tree (2026-12-16, Nova 2 Lite). Two full runs in a row of both sets: Spanish `stable 7/7` and English `stable 5/5` in both, at 8.8 and 8.7 s per score; no HTTP error. Spanish totals for the seven fixtures: 22, 39, 52, 51, 100, 91, 87. English totals for the five: 22, 39, 89, 57, 100. cv-4 and en-4 total 3 points more than in earlier runs because "present" and "actual" now count as the current year, which lifts their page limit (12 and 14 years of experience, code-scored length 5 of 5). cv-3 has no spelling error (`Sé trabajar en equipo` is correct), so its spelling is 10 and its total 52. The score is still not a fixed function of the text: a CV whose spelling count sits at a threshold can move the spelling criterion by 4 points, a text on the border between two levels can flip a level in some posts (a retail English CV we tried and dropped flipped specificity and keywords in 2 of 3 posts), and the model misses a lone missing accent or misspelling in most votes unless the word is on the fixed list. DeepSeek V3.2 on Bedrock (`deepseek.v3.2`) timed out at 20 s on 34 of 45 calls and is not usable here.
 
 ## Cost to run
 
 - Hosting: the Amplify free Basic plan. Its compute allowance, shared by builds and server renders, is 5 vCPU-hours a month. Other allowances are listed on the Amplify pricing page.
-- Model: about USD 0.00027 per call on a sample of five calls, so about USD 0.0008 for one score of three calls. Measured on a small sample.
-- Monthly numbers from real traffic: <!-- TODO from cost log -->
+- Model: between 7,600 and 8,400 input and about 2,800 to 2,900 output tokens for one score of three calls (two runs of 36 scores on 2026-12-16, from the token counts in the server log). Price per million tokens, from the AWS price page, to be confirmed: input USD 0.30, output USD 2.50 (Nova 2 Lite, on-demand). That is about USD 0.010 per score, to be confirmed.
+- Monthly numbers from real traffic: not yet measured.
 
 ## Repo layout
 
@@ -132,11 +133,10 @@ Score stability, measured on the five fixtures: every fixture gave the same tota
 app/        Next.js page and the /api/score route
 lib/score/  scoring module: constants, model call, code criteria, rate limit
 rubric/     cv-score.yaml, the public rubric
-fixtures/   five invented CVs and their expected results
+fixtures/   seven invented Spanish CVs, five invented English CVs and their expected results (en-4 holds two real spelling errors: `accross` and the doubled word `shared shared`)
 scripts/    guard-check and stability scripts
 test/       unit tests (node --test)
 e2e/        Playwright tests and PDF/DOCX test files
-public/     static assets
 ```
 
 `amplify.jsonc` holds the Amplify build settings.

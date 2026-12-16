@@ -1,4 +1,8 @@
+import { BedrockRuntimeClient } from "@aws-sdk/client-bedrock-runtime";
+import type { ConverseCommandInput } from "@aws-sdk/client-bedrock-runtime";
 import type { ModelAnswer } from "../lib/score/model.ts";
+process.env.SCORE_RETRY_DELAY_MS = "1"; // retries and vote stagger run instantly in unit tests
+process.env.SCORE_STAGGER_MS = "0";
 
 export function answer(over: Partial<Record<keyof ModelAnswer, string>> = {}): ModelAnswer {
   const levels = { keywords: "alto", achievements: "la_mayoria", spelling: "sin_errores", specificity: "concreto", ...over };
@@ -7,3 +11,25 @@ export function answer(over: Partial<Record<keyof ModelAnswer, string>> = {}): M
   const errors = Array.from({ length: count }, (_, i) => ({ quote: `error${i}`, correction: `ok${i}` }));
   return { keywords: e("keywords"), achievements: e("achievements"), spelling: { ...e("spelling"), errors }, specificity: e("specificity") };
 }
+
+type Send = (input: ConverseCommandInput, options?: { abortSignal?: AbortSignal }) => Promise<unknown>;
+
+/** Replaces the Bedrock client's send for the duration of `run`: no network in unit tests. */
+export async function withBedrock<T>(impl: Send, run: () => Promise<T>): Promise<T> {
+  const proto = BedrockRuntimeClient.prototype as unknown as { send: unknown };
+  const real = proto.send;
+  proto.send = function (command: { input: ConverseCommandInput }, options?: { abortSignal?: AbortSignal }) { return impl(command.input, options); };
+  try {
+    return await run();
+  } finally {
+    proto.send = real;
+  }
+}
+
+/** A Converse response whose only block is the tool call with `input`. */
+export const toolReply = (input: unknown, stopReason = "tool_use") => ({
+  $metadata: { httpStatusCode: 200 },
+  stopReason,
+  usage: { inputTokens: 1, outputTokens: 1 },
+  output: { message: { role: "assistant", content: [{ toolUse: { toolUseId: "t1", name: "evaluate_cv", input } }] } },
+});

@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { DELETE, GET, POST } from "../app/api/score/route.ts";
-import { RATE_MAX_KEYS, RATE_WINDOW_MS, clientIp, hit } from "../lib/score/rate-limit.ts";
+import { readFileSync } from "node:fs";
+import { toolReply, withBedrock } from "./helpers.ts";
+import { FAILED_MAX, RATE_MAX_KEYS, RATE_WINDOW_MS, clientIp, hit, release } from "../lib/score/rate-limit.ts";
 import type { RateMap } from "../lib/score/rate-limit.ts";
 
 test("1 allowed, the 2nd refused with Retry-After", () => {
@@ -62,9 +64,9 @@ test("expired entries are dropped when the map is touched", () => {
 const post = (ip: string, body: string, headers: Record<string, string> = {}) =>
   POST(new Request("http://x/api/score", { method: "POST", body, headers: { "x-forwarded-for": ip, ...headers } }));
 
-test("route: 429 on the 2nd with the Spanish body and Retry-After", async () => {
-  assert.equal((await post("route-a", "")).status, 400);
-  const res = await post("route-a", "");
+test("route: 429 on the 2nd delivered score, with the Spanish body and Retry-After", async () => {
+  await withBedrock(async () => GOOD, async () => assert.equal((await post("route-a", CV_OK)).status, 200));
+  const res = await post("route-a", CV_OK);
   assert.equal(res.status, 429);
   assert.ok(Number(res.headers.get("Retry-After")) > 0);
   assert.deepEqual(await res.json(), { error: "Solo puedes hacer un análisis por hora. Vuelve en una hora." });
@@ -108,31 +110,33 @@ test("no CV text reaches console.* on a scored request or any error path", async
   const names = ["log", "info", "warn", "error", "debug"] as const;
   const real = names.map((n) => console[n]);
   names.forEach((n) => { console[n] = (...a: unknown[]) => { lines.push(a.map(String).join(" ")); }; });
-  const realFetch = globalThis.fetch;
-  const key = process.env.OPENROUTER_API_KEY;
   try {
     const cv = `${MARK} Ana Prueba analista ficticia ${"con experiencia en reportes y bases de datos. ".repeat(6)}`;
-    delete process.env.OPENROUTER_API_KEY;
-    await post("log-1", cv); // 503 no key
     await post("log-1", ""); // 400
     await post("log-1", `${MARK}${"a".repeat(30001)}`); // 413 chars
     await post("log-1", cv, { "content-length": "200001" }); // 413 bytes
-    process.env.OPENROUTER_API_KEY = "test-key";
-    globalThis.fetch = (async () => new Response(`${MARK}`, { status: 500 })) as typeof fetch;
-    await post("log-1", cv); // model HTTP failure
-    globalThis.fetch = (async () => new Response(JSON.stringify({ choices: [{ message: { content: `{"x":"${MARK}"` } }] }))) as typeof fetch;
-    await post("log-1", cv); // unparsable answer
-    for (let i = 0; i < 2; i++) await post("log-2", cv); // 2nd is the 429 path
+    // no credentials: the error carries the CV text and a key-like value; neither may reach a log or the response
+    const noCreds = await withBedrock(async () => { throw Object.assign(new Error(`${MARK} AKIAEXAMPLE`), { name: "CredentialsProviderError" }); }, () => post("log-3", cv));
+    assert.equal(noCreds.status, 502);
+    assert.ok(!JSON.stringify(await noCreds.json()).includes("AKIA"));
+    await withBedrock(async () => toolReply({ x: MARK }), () => post("log-4", cv)); // unusable answer
+    for (let i = 0; i < 4; i++) await withBedrock(async () => { throw new Error("down"); }, () => post("log-2", cv)); // the 4th is the 429 path
   } finally {
     names.forEach((n, i) => { console[n] = real[i]; });
-    globalThis.fetch = realFetch;
-    if (key === undefined) delete process.env.OPENROUTER_API_KEY;
-    else process.env.OPENROUTER_API_KEY = key;
   }
+  assert.ok(!lines.some((l) => l.includes("AKIA")), "a credential value was logged");
   assert.ok(!lines.some((l) => l.includes(MARK)), "CV text was logged");
 });
 
-const CV_OK = "Ana Prueba, analista de datos ficticia. ".repeat(8);
+const CV_OK = readFileSync(new URL("../fixtures/cv-5.txt", import.meta.url), "utf8"); // a real fixture, so the model stub below validates against it
+const GOOD = toolReply({
+  criteria: [
+    { criterion: "keywords", level: "alto", summary: "Usa términos de datos.", quotes: [] },
+    { criterion: "achievements", level: "la_mayoria", summary: "Casi todas las líneas traen cifras.", quotes: [] },
+    { criterion: "specificity", level: "concreto", summary: "Líneas concretas.", quotes: [] },
+  ],
+  spelling: { summary: "Sin errores.", errors: [] },
+});
 
 test("visitor IP: the bucket key for the headers the route tests send", () => {
   assert.equal(clientIp(new Headers({ "x-forwarded-for": "rl-a" })), "rl-a");
@@ -152,12 +156,8 @@ test("route: a content-type that is not text/plain gives 415, text/plain and non
 });
 
 test("route: under 200 characters after cleaning gives 400 and no model call; 200 goes on", async () => {
-  const realFetch = globalThis.fetch;
-  const key = process.env.OPENROUTER_API_KEY;
   let calls = 0;
-  process.env.OPENROUTER_API_KEY = "test-key";
-  globalThis.fetch = (async () => { calls++; return new Response("{}", { status: 500 }); }) as typeof fetch;
-  try {
+  await withBedrock(async () => { calls++; throw new Error("down"); }, async () => {
     const short = `${"a".repeat(150)}<b></b><!-- ${"c".repeat(300)} -->\u200B\u200B${"b".repeat(40)}`; // 190 visible characters
     const r = await post("short-a", short); // each request below has its own key: limit is 1
     assert.equal(r.status, 400);
@@ -165,13 +165,9 @@ test("route: under 200 characters after cleaning gives 400 and no model call; 20
     assert.equal(calls, 0);
     assert.equal((await post("short-b", "a".repeat(199))).status, 400);
     assert.equal(calls, 0);
-    assert.equal((await post("short-c", "a".repeat(200))).status, 502); // reaches the (failing) model
+    assert.equal((await post("short-c", "de la el en y los las del que con por ".repeat(6).slice(0, 200))).status, 502); // reaches the (failing) model: Spanish function words, so the language check passes
     assert.equal(calls, 3);
-  } finally {
-    globalThis.fetch = realFetch;
-    if (key === undefined) delete process.env.OPENROUTER_API_KEY;
-    else process.env.OPENROUTER_API_KEY = key;
-  }
+  });
 });
 
 test("route: a body that never ends answers 413 without consuming it", async () => {
@@ -188,4 +184,48 @@ test("route: a body that never ends answers 413 without consuming it", async () 
   assert.deepEqual(await res.json(), { error: "El texto es demasiado largo. Revisa que sea solo tu hoja de vida." });
   assert.ok(cancelled, "stream cancelled");
   assert.ok(pulls < 20, `read ${pulls} chunks`);
+});
+
+const down = <T>(run: () => Promise<T>) => withBedrock(async () => { throw new Error("down"); }, run);
+
+test("route: refused inputs (400, 413, 415, 422) give the slot back, so a good upload still works", async () => {
+  const ip = "give-back";
+  assert.equal((await post(ip, "")).status, 400);
+  assert.equal((await post(ip, "a".repeat(30001))).status, 413);
+  assert.equal((await post(ip, CV_OK, { "content-type": "application/json" })).status, 415);
+  assert.equal((await post(ip, "o pensamento do desenvolvimento não é uma ideia que também tem mais de uma forma para as pessoas ".repeat(4))).status, 422);
+  assert.equal((await withBedrock(async () => GOOD, () => post(ip, CV_OK))).status, 200);
+});
+
+test("route: a delivered score uses the hour; the next upload is 429", async () => {
+  const ip = "delivered";
+  assert.equal((await withBedrock(async () => GOOD, () => post(ip, CV_OK))).status, 200);
+  assert.equal((await post(ip, CV_OK)).status, 429);
+  assert.equal((await post(ip, "")).status, 429); // refused inputs are not looked at once the hour is used
+});
+
+test("route: a 502 gives the slot back, but paid failures stop at the cap", async () => {
+  const ip = "paid-fail";
+  for (let i = 0; i < FAILED_MAX; i++) assert.equal((await down(() => post(ip, CV_OK))).status, 502, `failure ${i + 1}`);
+  const res = await down(() => post(ip, CV_OK));
+  assert.equal(res.status, 429);
+  assert.ok(Number(res.headers.get("Retry-After")) > 0);
+});
+
+test("route: one paid failure then a good upload is delivered", async () => {
+  const ip = "fail-then-ok";
+  assert.equal((await down(() => post(ip, CV_OK))).status, 502);
+  assert.equal((await withBedrock(async () => GOOD, () => post(ip, CV_OK))).status, 200);
+});
+
+test("hit and release: a released slot is free again; paid releases count toward FAILED_MAX; the window clears both", () => {
+  const m: RateMap = new Map();
+  assert.equal(hit(m, "a", 0).allowed, true);
+  release(m, "a", false);
+  assert.equal(hit(m, "a", 1).allowed, true);
+  release(m, "a", true);
+  for (let i = 1; i < FAILED_MAX; i++) { assert.equal(hit(m, "a", 2).allowed, true); release(m, "a", true); }
+  assert.equal(hit(m, "a", 3).allowed, false);
+  assert.equal(hit(m, "a", RATE_WINDOW_MS).allowed, true);
+  release(m, "never-seen", true); // no entry: nothing happens
 });

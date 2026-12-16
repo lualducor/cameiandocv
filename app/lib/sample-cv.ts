@@ -30,3 +30,36 @@ Excel, SQL básico, Python básico, trabajo en equipo, comunicación, responsabi
 Idiomas
 Español nativo. Inglés intermedio.
 `;
+
+// Fictional person. English counterpart of the sample CV: same shape, same kinds of weakness.
+export const SAMPLE_CV_TEXT_EN = `Emily Carter Reyes
+Junior Data Analyst
+Portland, Oregon
+Email: emily.carter@example.com
+Phone: (503) 555-0142
+Date of birth: March 14, 2000
+
+Summary
+Proactive and results-driven person, eager to learn and to grow on a data team. Looking for a role as a junior data analyst.
+
+Experience
+Data Analysys Intern, Harbor Goods (fictional), 2023 - 2024
+- Helped with the managment of monthly sales reports for the commercial team.
+- Responsible for cleaning databases in spreadsheets.
+- Attended follow-up meetings with the team.
+- Helped update sales dashboards.
+
+Administrative Assistant, Corner Stationery (fictional), 2021 - 2022
+- In charge of serving customers and organizing the inventory.
+- Helped with the daily recording of invoices.
+- Worked as part of a team with the rest of the store staff.
+
+Education
+Associate Degree in Data Analysis and Development, Example Technical College (fictional), 2022 - 2024
+
+Skills
+Excel, basic SQL, basic Python, teamwork, communication, responsibility.
+
+Languages
+Native English. Intermediate Spanish.
+`;

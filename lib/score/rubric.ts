@@ -29,7 +29,7 @@ export interface Rubric {
 
 export const RUBRIC: Rubric = {
   version: 1,
-  model_id: "deepseek/deepseek-v4.1-flash-1214",
+  model_id: "us.amazon.nova-2-lite-v1:0",
   prompt_version: "evaluate_cv@1",
   sampling: "J",
   criteria_code_version: "1",
@@ -156,4 +156,57 @@ export function deductionPoints(id: string, key: string): number {
   const d = criterion(id).code_deductions.find((x) => x.key === key);
   if (!d) throw new Error("unknown deduction");
   return d.points;
+}
+
+// English wording of the same rubric (ids, keys and points are the ones above; only the words differ). A test checks every key is covered.
+const EN_TEXT: Record<string, { name: string; description: string; levels: Record<string, string> }> = {
+  keywords: {
+    name: "Keywords",
+    description: "The CV uses the terms of the role and the sector; with a pasted job offer, it names the skills the offer asks for.",
+    levels: {
+      alto: "Names almost all the expected terms, inside sentences that back them up.",
+      medio: "Names some; central terms of the role are missing.",
+      bajo: "Names few terms, or only in a loose list without context.",
+      nulo: "The role and the sector cannot be recognised from its terms.",
+    },
+  },
+  ats_format: {
+    name: "Format readable by selection systems",
+    description: "The extracted text holds the contact details and reads without odd characters.",
+    levels: {},
+  },
+  achievements: {
+    name: "Achievements",
+    description: "The experience lines state results, not only duties.",
+    levels: {
+      la_mayoria: "More than half of the experience lines state a result with a number or a scope.",
+      algunas: "Between a quarter and a half.",
+      pocas: "At least one, fewer than a quarter.",
+      ninguna: "Only duties.",
+    },
+  },
+  specificity: {
+    name: "Own wording",
+    description: "The text says concrete things about this person and avoids stock phrases.",
+    levels: {
+      concreto: "Most lines name where, what, with what or how much.",
+      mixto: "There are concrete lines and lines anyone could have written.",
+      generico: "Almost all the text could belong to anyone.",
+    },
+  },
+  sections: { name: "Sections", description: "The expected sections are there, in order, and without personal data the convention leaves out.", levels: {} },
+  spelling: {
+    name: "Spelling and grammar",
+    description: "The text has no errors.",
+    levels: { sin_errores: "No errors.", pocos: "One to three errors.", varios: "Four to eight errors.", muchos: "More than eight errors." },
+  },
+  length: { name: "Length", description: "The number of pages matches the years of experience.", levels: {} },
+};
+
+/** Name, description and level descriptions of a criterion in the CV's language; keys and points never change. */
+export function criterionText(id: string, lang: "es" | "en"): { name: string; description: string; levels: Level[] } {
+  const c = criterion(id);
+  if (lang === "es") return { name: c.name, description: c.description, levels: c.levels };
+  const t = EN_TEXT[id];
+  return { name: t.name, description: t.description, levels: c.levels.map((l) => ({ ...l, description: t.levels[l.key] })) };
 }

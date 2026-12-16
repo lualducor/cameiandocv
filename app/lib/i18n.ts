@@ -11,12 +11,12 @@ type Step = { h: string; p: string };
 const en = {
   htmlLang: "en",
   title: "cameiandocv",
-  description: "A free score from 0 to 100 for a CV written in Spanish, with corrections on your own sentences.",
+  description: "A free score from 0 to 100 for a CV written in Spanish or English, with corrections on your own sentences.",
   skip: "Skip to content",
   nav: { measure: "What we measure", code: "Code", lang: "Language" },
   hero: {
     title: "How strong is your CV?",
-    lead: "A score from 0 to 100 and corrections on your own sentences. Built for CVs written in Spanish, for Colombia.",
+    lead: "A score from 0 to 100 and corrections on your own sentences. Works on CVs written in Spanish or English; the corrections come in the language of your CV.",
     example: "See an example",
     upload: "Upload my CV",
     meta: "Free, no account · PDF or DOCX up to 2 MB · one analysis per hour",
@@ -26,7 +26,7 @@ const en = {
   how: {
     title: "How it works",
     steps: [
-      { h: "Upload your CV, as a PDF or DOCX", p: "Your browser extracts the text; the file is not sent. On the server, your email and mobile number are removed before the AI model reads the rest. We do not keep your CV." },
+      { h: "Upload your CV, as a PDF or DOCX", p: "Your browser extracts the text; the file is not sent. On the server, we remove the email addresses and phone numbers we recognise before the AI model reads the text. We do not keep your CV." },
       { h: "Get a score from 0 to 100", p: "Split across seven criteria, with a public rubric you can read before uploading anything." },
       { h: "Fix what costs you points", p: "Corrections quote your own sentences wherever they can. Start with the criterion where you can gain the most." },
     ] as Step[],
@@ -52,7 +52,7 @@ const en = {
     items: [
       { h: "The rubric is public", p: "The criteria, the points and the limits are in the repository for anyone to read." },
       { h: "Code counts, the AI reads", p: "Format, sections and length are computed by code. For the rest, the AI picks a level or lists errors, and the code keeps only the quotes found in your text. Points come from the public rubric." },
-      { h: "Your file stays in your browser", p: "Only the text is sent. Your email and mobile number are removed first; the rest, your name included, goes to an outside AI model to be read. We do not keep your CV." },
+      { h: "Your file stays in your browser", p: "Only the text is sent. We remove the email addresses and phone numbers we recognise first; the rest, your name included, goes to an outside AI model to be read. We do not keep your CV." },
     ] as Step[],
   },
   footer: { left: "cameiando · camello + IA", right: "Open source, MIT license · Built on AWS Amplify" },
@@ -63,7 +63,7 @@ const en = {
     barNote: "Each segment is one criterion, as wide as the points it is worth",
     level: { full: "complete", good: "good", mid: "medium", low: "low" },
     stored: "This is the stored result for the sample CV. If you upload yours, it is analyzed live, once per hour.",
-    spanishNote: "Corrections are written in Spanish, the language of the CV",
+    langNote: (cv: "es" | "en") => `Corrections are written in the language of the CV (${cv === "es" ? "Spanish" : "English"})`,
     corrections: "Your corrections, in order",
     lead: "Start at the top: that is where you can gain the most points",
     done: (n: number, m: number) => `${n} of ${m} done`,
@@ -79,8 +79,9 @@ const en = {
     loading: {
       title: "Analyzing your CV",
       read: "We read your file in your browser",
-      score: "Removing your email and mobile number, then scoring the seven criteria",
+      score: "Removing the emails and phones we recognise, then scoring the seven criteria",
       note: "Your file stays in your browser; only its text is sent.",
+      slow: "This can take up to a minute.",
     },
     rate: {
       title: "You already ran an analysis this hour",
@@ -91,6 +92,7 @@ const en = {
     tooLarge: { title: "Your file is over 2 MB", body: "Save it as a PDF without images, or compress the photos, and upload it again." },
     unreadable: { title: "We could not read the text", body: "It looks like a scanned PDF. A selection system could not read it either. Export it from Word or Google Docs." },
     invalid: { title: "That file will not work", body: "Upload a PDF or DOCX of at most 2 MB." },
+    language: { title: "We score CVs written in Spanish or English", body: "The text of that file is in another language, or it mixes two. Upload a CV written in Spanish or in English, or see the example." },
     server: { title: "We could not use that text" },
     retry: "Try again",
     another: "Choose another file",
@@ -103,12 +105,12 @@ export type Dict = typeof en;
 const es: Dict = {
   htmlLang: "es-CO",
   title: "cameiandocv",
-  description: "Un puntaje gratis de 0 a 100 para tu hoja de vida, con correcciones sobre tus propias frases.",
+  description: "Un puntaje gratis de 0 a 100 para tu hoja de vida en español o en inglés, con correcciones sobre tus propias frases.",
   skip: "Saltar al contenido",
   nav: { measure: "Qué medimos", code: "Código", lang: "Idioma" },
   hero: {
     title: "¿Qué tan fuerte es tu hoja de vida?",
-    lead: "Un puntaje de 0 a 100 y las correcciones sobre tus propias frases, en español y pensadas para Colombia.",
+    lead: "Un puntaje de 0 a 100 y las correcciones sobre tus propias frases. Sirve para hojas de vida en español o en inglés; las correcciones llegan en el idioma de tu hoja de vida.",
     example: "Ver un ejemplo",
     upload: "Subir mi hoja de vida",
     meta: "Gratis y sin crear cuenta · PDF o DOCX hasta 2 MB · un análisis por hora",
@@ -118,7 +120,7 @@ const es: Dict = {
   how: {
     title: "Cómo funciona",
     steps: [
-      { h: "Sube tu hoja de vida, en PDF o DOCX", p: "Tu navegador extrae el texto; el archivo no se envía. En el servidor quitamos tu correo y tu celular antes de que el modelo de IA lea el resto. No guardamos tu hoja de vida." },
+      { h: "Sube tu hoja de vida, en PDF o DOCX", p: "Tu navegador extrae el texto; el archivo no se envía. En el servidor quitamos los correos y teléfonos que reconocemos antes de que el modelo de IA lea el texto. No guardamos tu hoja de vida." },
       { h: "Recibe tu puntaje de 0 a 100", p: "Repartido en siete criterios, con una rúbrica pública que puedes leer antes de subir nada." },
       { h: "Corrige lo que resta puntos", p: "Las correcciones citan tus propias frases cuando pueden. Empieza por el criterio donde más puedes ganar." },
     ],
@@ -144,7 +146,7 @@ const es: Dict = {
     items: [
       { h: "La rúbrica es pública", p: "Los criterios, los puntos y los límites están en el repositorio, a la vista de cualquiera." },
       { h: "El código cuenta, la IA lee", p: "El formato, las secciones y la extensión los calcula el código. En lo demás, la IA elige un nivel o lista errores, y el código conserva solo las citas que están en tu texto. Los puntos salen de la rúbrica pública." },
-      { h: "Tu archivo no sale de tu navegador", p: "Solo se envía el texto. Primero quitamos tu correo y tu celular; el resto, tu nombre incluido, lo lee un modelo de IA externo. No guardamos tu hoja de vida." },
+      { h: "Tu archivo no sale de tu navegador", p: "Solo se envía el texto. Primero quitamos los correos y teléfonos que reconocemos; el resto, tu nombre incluido, lo lee un modelo de IA externo. No guardamos tu hoja de vida." },
     ],
   },
   footer: { left: "cameiando · camello + IA", right: "Código abierto, licencia MIT · Construido sobre AWS Amplify" },
@@ -155,7 +157,7 @@ const es: Dict = {
     barNote: "Cada tramo es un criterio, tan ancho como los puntos que vale",
     level: { full: "completo", good: "bien", mid: "medio", low: "bajo" },
     stored: "Este es el resultado guardado de la hoja de vida de ejemplo. Si subes la tuya, se analiza en vivo, una vez por hora.",
-    spanishNote: "",
+    langNote: (cv) => `Las correcciones están escritas en el idioma de la hoja de vida (${cv === "es" ? "español" : "inglés"})`,
     corrections: "Tus correcciones, en orden",
     lead: "Empieza por arriba: es donde más puntos puedes ganar",
     done: (n, m) => `${n} de ${m} hechas`,
@@ -171,8 +173,9 @@ const es: Dict = {
     loading: {
       title: "Analizando tu hoja de vida",
       read: "Leímos tu archivo en tu navegador",
-      score: "Quitando tu correo y tu celular, y calificando los siete criterios",
+      score: "Quitando los correos y teléfonos que reconocemos, y calificando los siete criterios",
       note: "Tu archivo no sale de tu navegador; solo se envía su texto.",
+      slow: "Esto puede tardar hasta un minuto.",
     },
     rate: {
       title: "Ya hiciste un análisis esta hora",
@@ -183,6 +186,7 @@ const es: Dict = {
     tooLarge: { title: "Tu archivo pesa más de 2 MB", body: "Guárdalo como PDF sin imágenes, o comprime las fotos, y súbelo otra vez." },
     unreadable: { title: "No pudimos leer el texto", body: "Parece un PDF escaneado. Un sistema de selección tampoco podrá leerlo. Expórtalo desde Word o Google Docs." },
     invalid: { title: "Ese archivo no sirve", body: "Sube un PDF o DOCX de máximo 2 MB." },
+    language: { title: "Calificamos hojas de vida escritas en español o en inglés", body: "El texto de ese archivo está en otro idioma, o mezcla dos. Sube una hoja de vida escrita en español o en inglés, o mira el ejemplo." },
     server: { title: "No pudimos usar ese texto" },
     retry: "Intentar de nuevo",
     another: "Elegir otro archivo",

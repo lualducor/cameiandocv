@@ -1,5 +1,5 @@
 version: 1
-model_id: "deepseek/deepseek-v4.1-flash-1214"
+model_id: "us.amazon.nova-2-lite-v1:0"
 prompt_version: "evaluate_cv@1"
 sampling: J
 criteria_code_version: "1"

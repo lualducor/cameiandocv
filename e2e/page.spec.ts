@@ -1,7 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import path from "node:path";
-import { SAMPLE_RESULT } from "./sample-result";
-import { SAMPLE_RESULT as STORED } from "../app/lib/sample-result";
+import { SAMPLE_RESULT, SAMPLE_RESULT_EN_CV } from "./sample-result";
+import { SAMPLE_RESULT_EN as STORED } from "../app/lib/sample-result";
 
 const SAMPLE_BTN = "See an example";
 const RETRY = "Try again";
@@ -73,16 +73,16 @@ for (const lang of ["en", "es"] as const) {
   });
 }
 
-test("sample: one click shows the stored 57, seven criteria, the honesty line and makes no request to /api/score", async ({ page }) => {
+test("sample: one click shows the stored 49, seven criteria, the honesty line and makes no request to /api/score", async ({ page }) => {
   const calls = await mock(page);
   await page.goto("/");
   await page.getByRole("button", { name: SAMPLE_BTN }).click();
   const h = page.getByRole("heading", { level: 1 });
-  await expect(h).toHaveText("Your score: 57 out of 100");
+  await expect(h).toHaveText("Your score: 49 out of 100");
   await expect(h).toBeFocused();
-  await expect(page.getByRole("status")).toHaveText(/Your score: 57 out of 100/);
+  await expect(page.getByRole("status")).toHaveText(/Your score: 49 out of 100/);
   await expect(page.getByText("stored result for the sample CV")).toBeVisible();
-  await expect(page.getByText("Corrections are written in Spanish, the language of the CV")).toBeVisible();
+  await expect(page.locator(".lang-note")).toHaveCount(0); // the example is in the interface language: no note
   await expect(page.locator("[data-criterion]")).toHaveCount(7);
   expect(calls).toHaveLength(0);
 });
@@ -92,16 +92,16 @@ test("result: correction marks, hidden identical fix, quoted sentences, checkbox
   await page.goto("/");
   await page.getByRole("button", { name: SAMPLE_BTN }).click();
   const spelling = page.locator('[data-criterion="spelling"]');
-  await expect(spelling.locator("del")).toHaveText(["analisis", "gestion"]);
-  await expect(spelling.locator("ins")).toHaveText(["análisis", "gestión"]);
+  await expect(spelling.locator("del")).toHaveText(["managment", "Analysys"]);
+  await expect(spelling.locator("ins")).toHaveText(["management", "Analysis"]);
   await expect(spelling.locator('input[type="checkbox"]')).toHaveCount(3); // the fix whose before and after are equal is not shown
-  await expect(page.locator('[data-criterion="achievements"]')).toContainText("Apoyé en la gestion de reportes mensuales para el área comercial.");
-  await expect(page.locator('[data-criterion="achievements"] .fix-note').first()).toHaveText("Agrega el resultado, con una cifra o alcance");
+  await expect(page.locator('[data-criterion="achievements"]')).toContainText("Helped with the managment of monthly sales reports for the commercial team.");
+  await expect(page.locator('[data-criterion="achievements"] .fix-note').first()).toHaveText("Add the result, with a number or a scope, to this line");
   await expect(page.getByText("0 of 17 done")).toBeVisible();
   await spelling.locator('input[type="checkbox"]').first().check();
   await expect(page.getByText("1 of 17 done")).toBeVisible();
   const total = STORED.criteria.reduce((n, c) => n + c.points, 0);
-  expect(total).toBe(57);
+  expect(total).toBe(49);
 });
 
 test("after a 429 on an upload, the sample button still shows the stored result", async ({ page }) => {
@@ -110,7 +110,7 @@ test("after a 429 on an upload, the sample button still shows the stored result"
   await page.locator("#cv-file").setInputFiles(fixture("cv-ficticio.docx"));
   await expect(page.locator(".state-card[role=alert]")).toContainText("You can try again in 42 minutes");
   await page.getByRole("button", { name: "See the example" }).click();
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Your score: 57 out of 100");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Your score: 49 out of 100");
 });
 
 const COPY = {
@@ -191,5 +191,112 @@ test("a failed upload keeps offering the stored example", async ({ page }) => {
   await page.goto("/");
   await page.locator("#cv-file").setInputFiles(fixture("cv-ficticio.docx"));
   await page.locator(".state-card[role=alert]").getByRole("button", { name: "See the example" }).click();
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Your score: 57 out of 100");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Your score: 49 out of 100");
+});
+
+const ES_UI = (page: Page) => page.addInitScript(() => localStorage.setItem("cameiandocv-lang", "es"));
+
+test("English CV upload: the corrections are tagged and written in English, no language note in the English interface", async ({ page }) => {
+  const calls = await mock(page, (r) => r.fulfill({ json: SAMPLE_RESULT_EN_CV }));
+  await page.goto("/");
+  await page.locator("#cv-file").setInputFiles(fixture("cv-fictional-en.docx"));
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Your score: 71 out of 100");
+  expect(calls).toHaveLength(1);
+  expect(calls[0].body).toContain("Moved the checkout service from a monolith to microservices on Kubernetes");
+  expect(calls[0].body).toMatch(/^Work Experience$/m);
+  await expect(page.locator(".lang-note")).toHaveCount(0);
+  await expect(page.locator('[data-criterion="spelling"] ul.fixlist')).toHaveAttribute("lang", "en");
+  await expect(page.locator('[data-criterion="keywords"] .card-sum')).toHaveAttribute("lang", "en");
+  await expect(page.locator('[data-criterion="keywords"]')).toContainText("Add the central terms of your role");
+});
+
+test("English CV in the Spanish interface: Spanish headings, English corrections, and the note says so", async ({ page }) => {
+  await ES_UI(page);
+  await mock(page, (r) => r.fulfill({ json: SAMPLE_RESULT_EN_CV }));
+  await page.goto("/");
+  await page.locator("#cv-file").setInputFiles(fixture("cv-fictional-en.docx"));
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Tu puntaje: 71 de 100");
+  await expect(page.locator(".lang-note")).toHaveText("Las correcciones están escritas en el idioma de la hoja de vida (inglés)");
+  await expect(page.getByRole("heading", { name: "Tus correcciones, en orden" })).toBeVisible();
+  await expect(page.locator('[data-criterion="keywords"] .card-sum')).toHaveAttribute("lang", "en");
+  await expect(page.locator('[data-criterion="keywords"]')).toContainText("Add the central terms of your role");
+});
+
+test("Spanish CV in the English interface: the note names Spanish", async ({ page }) => {
+  await mock(page);
+  await page.goto("/");
+  await page.locator("#cv-file").setInputFiles(fixture("cv-ficticio.docx"));
+  await expect(page.locator(".lang-note")).toHaveText("Corrections are written in the language of the CV (Spanish)");
+  await expect(page.locator('[data-criterion="keywords"] .card-sum')).toHaveAttribute("lang", "es");
+});
+
+for (const [ui, title, button] of [["en", "We score CVs written in Spanish or English", "See the example"], ["es", "Calificamos hojas de vida escritas en español o en inglés", "Ver el ejemplo"]] as const) {
+  test(`unsupported language (${ui}): the route's 422 shows the language card in the interface language, with the example button`, async ({ page }) => {
+    await page.addInitScript((l) => localStorage.setItem("cameiandocv-lang", l), ui);
+    await mock(page, (r) => r.fulfill({ status: 422, json: { error: "Solo calificamos hojas de vida escritas en español o en inglés. / We score CVs written in Spanish or English.", code: "unsupported_language" } }));
+    await page.goto("/");
+    await page.locator("#cv-file").setInputFiles(fixture("cv-ficticio.docx"));
+    const alert = page.locator(".state-card[role=alert]");
+    await expect(alert.getByRole("heading", { level: 1 })).toHaveText(title);
+    await expect(alert).not.toContainText("{");
+    await expect(alert.getByRole("button", { name: button })).toBeVisible();
+    await expect(alert.getByText(ui === "en" ? "Choose another file" : "Elegir otro archivo")).toBeVisible();
+  });
+}
+
+test("the example follows the interface language, with no request, and switches when the selector does", async ({ page }) => {
+  const calls = await mock(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: SAMPLE_BTN }).click();
+  await expect(page.locator('[data-criterion="achievements"]')).toContainText("Helped with the managment of monthly sales reports");
+  await expect(page.locator('[data-criterion="achievements"] .card-sum')).toHaveAttribute("lang", "en");
+  await page.getByRole("group", { name: "Language" }).getByRole("button", { name: "ES" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Tu puntaje: 49 de 100");
+  await expect(page.locator('[data-criterion="achievements"]')).toContainText("Apoyé en la gestion de reportes mensuales");
+  await expect(page.locator('[data-criterion="achievements"] .card-sum')).toHaveAttribute("lang", "es");
+  await expect(page.locator(".lang-note")).toHaveCount(0);
+  expect(calls).toHaveLength(0);
+});
+
+test("the hero sheet follows the interface language too", async ({ page }) => {
+  await mock(page);
+  await page.goto("/");
+  const sheet = page.getByRole("group", { name: "A sample CV with its corrections marked" });
+  await expect(sheet).toContainText("Emily Carter Reyes");
+  await expect(sheet.locator("del")).toHaveText(["Analysys", "managment"]);
+  await expect(sheet.locator("mark")).toHaveText("results-driven");
+  await page.getByRole("group", { name: "Language" }).getByRole("button", { name: "ES" }).click();
+  const hoja = page.getByRole("group", { name: "Una hoja de vida de ejemplo con sus correcciones marcadas" });
+  await expect(hoja).toContainText("Valentina Ríos Ochoa");
+  await expect(hoja.locator("del")).toHaveText(["analisis", "gestion"]);
+  await expect(hoja.locator("mark")).toHaveText("orientada a resultados");
+});
+
+test("a slow score shows the quiet line after 15 s, in both languages, and not before", async ({ page }) => {
+  await page.clock.install();
+  let release: () => void = () => {};
+  const held = new Promise<void>((r) => (release = r));
+  await mock(page, async (r) => { await held; await r.fulfill({ json: SAMPLE_RESULT }); });
+  await page.goto("/");
+  await page.locator("#cv-file").setInputFiles(fixture("cv-ficticio.docx"));
+  await expect(page.locator(".load-steps li.on")).toContainText("Removing the emails and phones we recognise"); // the scoring step: the 15 s start here
+  await expect(page.getByText("This can take up to a minute.")).toHaveCount(0);
+  await page.clock.fastForward(16_000);
+  await expect(page.getByText("This can take up to a minute.")).toBeVisible();
+  release();
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("out of 100");
+});
+
+test("a slow score, Spanish: the same line in Spanish", async ({ page }) => {
+  await page.clock.install();
+  let release: () => void = () => {};
+  const held = new Promise<void>((r) => (release = r));
+  await mock(page, async (r) => { await held; await r.fulfill({ json: SAMPLE_RESULT }); });
+  await page.goto("/");
+  await page.getByRole("group", { name: "Language" }).getByRole("button", { name: "ES" }).click();
+  await page.locator("#cv-file").setInputFiles(fixture("cv-ficticio.docx"));
+  await expect(page.locator(".load-steps li.on")).toContainText("Quitando los correos y teléfonos que reconocemos");
+  await page.clock.fastForward(16_000);
+  await expect(page.getByText("Esto puede tardar hasta un minuto.")).toBeVisible();
+  release();
 });
