@@ -3,21 +3,20 @@
 import { useEffect, useRef, useState } from "react";
 import { isValidCvFile, readCv } from "../lib/read-cv";
 import { scoreCv, ScoreError } from "../lib/score-client";
-import { SAMPLE_CV_TEXT } from "../lib/sample-cv";
+import { SAMPLE_RESULT } from "../lib/sample-result";
 import type { ScoreResult } from "../lib/score-client";
 
 type State =
   | { s: "empty" }
   | { s: "reading" }
   | { s: "scoring" }
-  | { s: "result"; r: ScoreResult }
+  | { s: "result"; r: ScoreResult; stored?: boolean }
   | { s: "error"; msg: string };
 
 const MSG = {
   invalid: "Ese archivo no sirve. Sube un PDF o DOCX de máximo 2 MB.",
   unreadable: "No pudimos leer texto en ese archivo. Si es una imagen escaneada, súbelo como DOCX o como PDF con texto seleccionable.",
   network: "No hay conexión con el servidor. Revisa tu internet e inténtalo de nuevo.",
-  unavailable: "El servicio no está disponible ahora. Inténtalo en unos minutos.",
   unavailableUpload: "El servicio no está disponible ahora. Inténtalo en unos minutos o prueba con la hoja de vida de ejemplo.",
 };
 
@@ -67,7 +66,12 @@ export default function CvCoach() {
     if (st.s === "result") heading.current?.focus();
   }, [st]);
 
-  async function run(getText: () => Promise<string>, sample = false) {
+  function showSample() {
+    setAnnounce(`Tu puntaje: ${SAMPLE_RESULT.total} de 100. ${verdict(SAMPLE_RESULT.total)}.`);
+    setSt({ s: "result", r: SAMPLE_RESULT, stored: true });
+  }
+
+  async function run(getText: () => Promise<string>) {
     try {
       setSt({ s: "reading" });
       const text = await getText();
@@ -76,7 +80,7 @@ export default function CvCoach() {
       setAnnounce(`Tu puntaje: ${r.total} de 100. ${verdict(r.total)}.`);
       setSt({ s: "result", r });
     } catch (e) {
-      const msg = e instanceof ScoreError ? (e.kind === "server" ? e.message : e.kind === "unavailable" && !sample ? MSG.unavailableUpload : MSG[e.kind]) : MSG.unreadable;
+      const msg = e instanceof ScoreError ? (e.kind === "server" ? e.message : e.kind === "unavailable" ? MSG.unavailableUpload : MSG[e.kind]) : MSG.unreadable;
       setSt({ s: "error", msg });
     }
   }
@@ -101,7 +105,7 @@ export default function CvCoach() {
       )}
       {st.s !== "result" && (
         <section className="controls" aria-busy={busy}>
-          <button type="button" className="btn primary" disabled={busy} onClick={() => run(async () => SAMPLE_CV_TEXT, true)}>
+          <button type="button" className="btn primary" disabled={busy} onClick={showSample}>
             Probar con una hoja de vida de ejemplo
           </button>
           <input id="cv-file" className="file" type="file" accept=".pdf,.docx" disabled={busy} onChange={onFile} />
@@ -127,6 +131,7 @@ export default function CvCoach() {
             </div>
             <p className={`verdict ${band(st.r.total / 100)}`}>{verdict(st.r.total)}</p>
           </div>
+          {st.stored && <p className="small">Este es el resultado guardado de la hoja de vida de ejemplo. Si subes la tuya, se analiza en vivo (un análisis por hora).</p>}
           <h2>Tus mejoras, en orden</h2>
           <ul className="criteria">
             {[...st.r.criteria].sort((a, b) => b.max - b.points - (a.max - a.points)).map((c) => {

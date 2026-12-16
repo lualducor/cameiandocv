@@ -1,4 +1,5 @@
 // Posts each fixture 3 times to SCORE_URL; prints totals only, never CV text.
+// Start the server with RATE_LIMIT=100 for this script (it sends 15 posts).
 import { readFileSync } from "node:fs";
 
 const url = process.env.SCORE_URL;

@@ -21,6 +21,7 @@ result <---------------------------------- JSON: total + criteria + fixes
 
 - In the browser: the page reads the PDF (`pdfjs-dist`) or DOCX (`mammoth`) to plain text. The file itself is never uploaded.
 - On the server: one POST of plain text (`text/plain`) to `/api/score`. The route runs the code criteria, calls the model, and returns the result.
+- The sample button shows a stored result of this app for the sample CV (`app/lib/sample-result.ts`); it makes no request. Only uploads call the route.
 - The page is static. Only `/api/score` runs on the server.
 
 ## The rubric
@@ -57,7 +58,7 @@ OPENROUTER_API_KEY=
 npm run dev
 ```
 
-Open http://localhost:3000. Without the key, `POST /api/score` answers `503` and the message says the service is not configured. The key is read on each request, never at start-up.
+Open http://localhost:3000. Without the key, `POST /api/score` answers `503` and the message says the service is not configured. The key is read on each request, never at start-up. `RATE_LIMIT` (a positive integer, default 1) raises the limit for local test runs only; leave it unset in production.
 
 ## Tests
 
@@ -70,8 +71,8 @@ npm run stability
 
 - `npm test`: unit tests for the scoring module, the rubric, the text cleaning, the PDF text reader and the guards. They make no network call.
 - `npx playwright test`: browser tests against a production build on port 3100 (builds the app first).
-- `npm run guard-check`: against a running server, checks that an oversize body gets 413 and that the 11th request in an hour gets 429. Set `SCORE_URL` to the route, for example `SCORE_URL=http://localhost:3000/api/score npm run guard-check`.
-- `npm run stability`: posts each of the five fixtures three times to the route and checks that totals and points do not change. It calls the real model. Example: `SCORE_URL=http://localhost:3000/api/score npm run stability`.
+- `npm run guard-check`: against a running server, checks that an oversize body gets 413 and that the 2nd request in an hour gets 429 (start a fresh server with the default limit). Set `SCORE_URL` to the route, for example `SCORE_URL=http://localhost:3000/api/score npm run guard-check`.
+- `npm run stability`: posts each of the five fixtures three times to the route and checks that totals and points do not change. It calls the real model and sends 15 posts, so start the server with `RATE_LIMIT=100 npm run start`. Example: `SCORE_URL=http://localhost:3000/api/score npm run stability`.
 
 ## Deploy on AWS Amplify
 
@@ -107,7 +108,7 @@ The list of installed skills (`aws agent-toolkit list-installed-skills`) was rec
 - CV text is processed in memory. It is not stored and not logged. Server log lines hold only a reason code, an HTTP status and a finish reason.
 - Email addresses and phone numbers are replaced by `[CORREO]` and `[TELÉFONO]` before the model call.
 - Limits: 200,000 bytes of request body, 30,000 characters of text, at least 200 characters after cleaning. PDF and DOCX are read in the browser.
-- Rate limit: 10 scores per hour per visitor. The counter lives in memory of each server instance, so the limit is best-effort.
+- Rate limit: 1 uploaded CV score per hour per visitor (the stored sample result is outside it). The counter lives in memory of each server instance, so the limit is best-effort.
 - The hard limit on spend is the daily limit set on the model provider's key.
 
 ## The model

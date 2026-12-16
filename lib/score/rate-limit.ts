@@ -1,4 +1,8 @@
-export const RATE_LIMIT = 10;
+// The RATE_LIMIT override exists so the stability and guard scripts can run locally; production leaves it unset.
+export function rateLimit(): number {
+  const n = Number(process.env.RATE_LIMIT);
+  return Number.isInteger(n) && n > 0 ? n : 1;
+}
 export const RATE_WINDOW_MS = 3_600_000;
 export const RATE_MAX_KEYS = 10_000;
 
@@ -18,7 +22,7 @@ export function hit(map: RateMap, ip: string, now: number): { allowed: boolean; 
     map.set(ip, entry);
   }
   entry.count++;
-  if (entry.count <= RATE_LIMIT) return { allowed: true, retryAfter: 0 };
+  if (entry.count <= rateLimit()) return { allowed: true, retryAfter: 0 };
   return { allowed: false, retryAfter: Math.max(1, Math.ceil((entry.start + RATE_WINDOW_MS - now) / 1000)) };
 }
 

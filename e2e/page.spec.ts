@@ -1,6 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
 import path from "node:path";
-import { SAMPLE_CV_TEXT } from "../app/lib/sample-cv";
 import { SAMPLE_RESULT } from "./sample-result";
 
 const SAMPLE_BTN = "Probar con una hoja de vida de ejemplo";
@@ -40,24 +39,36 @@ test("keyboard: upload a DOCX, result heading gets focus", async ({ page }) => {
   await expect(h).toBeFocused();
 });
 
-test("sample: one click shows 67 and seven criteria, body is the sample text as text/plain", async ({ page }) => {
+test("sample: one click shows the stored 57, seven criteria, the honesty line and makes no request to /api/score", async ({ page }) => {
   const calls = await mock(page);
   await page.goto("/");
   await page.getByRole("button", { name: SAMPLE_BTN }).click();
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Tu puntaje: 67 de 100");
+  const h = page.getByRole("heading", { level: 1 });
+  await expect(h).toHaveText("Tu puntaje: 57 de 100");
+  await expect(h).toBeFocused();
+  await expect(page.getByRole("status")).toHaveText(/Tu puntaje: 57 de 100/);
+  await expect(page.getByText("resultado guardado de la hoja de vida de ejemplo")).toBeVisible();
   await expect(page.locator("li.criterion")).toHaveCount(7);
-  expect(calls).toHaveLength(1);
-  expect(calls[0].body).toBe(SAMPLE_CV_TEXT);
-  expect(calls[0].type).toBe("text/plain");
+  expect(calls).toHaveLength(0);
+});
+
+test("after a 429 on an upload, the sample button still shows the stored result", async ({ page }) => {
+  await mock(page, (r) => r.fulfill({ status: 429, json: { error: "Solo puedes hacer un análisis por hora. Vuelve en una hora." } }));
+  await page.goto("/");
+  await page.locator("#cv-file").setInputFiles(fixture("cv-ficticio.docx"));
+  await expect(page.locator(".error")).toContainText("Vuelve en una hora");
+  await page.getByRole("button", { name: "Intentar de nuevo" }).click();
+  await page.getByRole("button", { name: SAMPLE_BTN }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Tu puntaje: 57 de 100");
 });
 
 const COPY = {
-  rate: "Intenta de nuevo en una hora",
+  rate: "Vuelve en una hora",
   unavailable: "El servicio no está disponible ahora",
   network: "No hay conexión con el servidor",
 };
 const cases: [string, Handler, string][] = [
-  ["429", (r) => r.fulfill({ status: 429, json: { error: "Hiciste muchas solicitudes. Intenta de nuevo en una hora." } }), COPY.rate],
+  ["429", (r) => r.fulfill({ status: 429, json: { error: "Solo puedes hacer un análisis por hora. Vuelve en una hora." } }), COPY.rate],
   ["503", (r) => r.fulfill({ status: 503, json: { error: "Servicio no configurado." } }), COPY.unavailable],
   ["502", (r) => r.fulfill({ status: 502, json: { error: "Falla del modelo." } }), COPY.unavailable],
   ["aborted request", (r) => r.abort(), COPY.network],
@@ -66,11 +77,10 @@ for (const [name, handler, copy] of cases) {
   test(`${name}: shows its copy, retry returns to the empty state`, async ({ page }) => {
     await mock(page, handler);
     await page.goto("/");
-    await page.getByRole("button", { name: SAMPLE_BTN }).click();
+    await page.locator("#cv-file").setInputFiles(fixture("cv-ficticio.docx"));
     await expect(page.locator(".error")).toContainText(copy);
     await expect(page.locator(".error")).not.toContainText("{");
     await expect(page.locator(".error")).not.toContainText("un minuto");
-    if (name === "503" || name === "502") await expect(page.locator(".error")).not.toContainText("ejemplo"); // the failed action was the sample click
     await page.getByRole("button", { name: "Intentar de nuevo" }).click();
     await expect(page.getByRole("button", { name: SAMPLE_BTN })).toBeVisible();
     await expect(page.locator(".error")).toHaveCount(0);
@@ -81,7 +91,7 @@ for (const [status, msg] of [[400, "Tu hoja de vida está vacía."], [413, "Tu h
   test(`${status}: shows the server message, never raw JSON`, async ({ page }) => {
     await mock(page, (r) => r.fulfill({ status, json: { error: msg } }));
     await page.goto("/");
-    await page.getByRole("button", { name: SAMPLE_BTN }).click();
+    await page.locator("#cv-file").setInputFiles(fixture("cv-ficticio.docx"));
     const alert = page.locator(".error");
     await expect(alert).toContainText(msg);
     await expect(alert).not.toContainText("error");

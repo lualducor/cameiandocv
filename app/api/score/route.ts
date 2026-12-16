@@ -6,7 +6,7 @@ import { scoreCv } from "../../../lib/score/score.ts";
 import { prepare } from "../../../lib/score/text.ts";
 
 const MAX_BODY_BYTES = 200_000;
-const ERROR_RATE = "Hiciste muchas solicitudes. Intenta de nuevo en una hora.";
+const ERROR_RATE = "Solo puedes hacer un análisis por hora. Vuelve en una hora.";
 const visits: RateMap = new Map();
 
 /** The body as text, or null as soon as it passes MAX_BODY_BYTES (the stream is cancelled, never read to the end). */

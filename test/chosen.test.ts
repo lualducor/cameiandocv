@@ -126,7 +126,8 @@ test("the request carries max_tokens and an abort signal for the timeout", async
 });
 
 test("30 000 character limit: 30 000 passes the check, 30 001 gets 413", async () => {
-  const req = (t: string) => new Request("http://x/api/score", { method: "POST", body: t });
+  let n = 0; // distinct visitor key per request: the default limit is 1 per hour
+  const req = (t: string) => new Request("http://x/api/score", { method: "POST", body: t, headers: { "x-forwarded-for": `chosen-${n++}` } });
   const key = process.env.OPENROUTER_API_KEY;
   delete process.env.OPENROUTER_API_KEY; // never reach the network
   try {
