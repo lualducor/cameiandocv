@@ -2,7 +2,7 @@
 
 CareerCoach is a one-page web app in Spanish for job seekers in Colombia and Latin America. A visitor uploads a CV (PDF or DOCX) or clicks a sample, and gets a score from 0 to 100 with seven criteria and concrete fixes. There is no sign-in and no database.
 
-Live: https://preview-cln6--careercoach.amplify.app <!-- TODO production address -->
+Live: https://careercoach.amplify.app
 
 The fixture CVs and the sample CV are invented people.
 
