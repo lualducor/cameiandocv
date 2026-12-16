@@ -62,12 +62,13 @@ const QUOTE_FIXES: Record<ModelCriterionId, (q: string) => string> = {
   specificity: (q) => `Di dónde, con qué o cuánto en: «${q}».`,
 };
 
+const pages = (n: number) => `${n} ${n === 1 ? "página" : "páginas"}`;
 const join = (keys: string[]) => keys.map((k) => CODE_LABELS[k]).join("; ");
 
 function lengthFix(key: string, c: CodeResult): string {
   if (key !== "one_page_over" && key !== "two_pages_over") return CODE_FIXES[key];
   const n = maxPages(c.experienceYears);
-  return `Recorta la hoja de vida a ${n} página(s): es el tope para ${c.experienceYears ?? "tus"} años de experiencia.`;
+  return `Recorta la hoja de vida a ${pages(n)}: es el tope para ${c.experienceYears ?? "tus"} años de experiencia.`;
 }
 
 function codeCriterion(id: "ats_format" | "sections" | "length", c: CodeResult): CriterionResult {
@@ -75,9 +76,9 @@ function codeCriterion(id: "ats_format" | "sections" | "length", c: CodeResult):
   const ok: Record<string, string> = {
     ats_format: "El texto extraído trae correo y teléfono, y se lee sin caracteres extraños.",
     sections: "Están las secciones esperadas, en orden y sin datos que la convención deja por fuera.",
-    length: `Tiene ${c.words} palabras (${c.pages} página(s)), lo esperado para tus años de experiencia.`,
+    length: `Tiene ${c.words} palabras (${pages(c.pages)}), lo esperado para tus años de experiencia.`,
   };
-  const bad = id === "length" ? `Tiene ${c.words} palabras (${c.pages} página(s)): ${join(r.deductions)}.` : `Encontramos esto: ${join(r.deductions)}.`;
+  const bad = id === "length" ? `Tiene ${c.words} palabras (${pages(c.pages)}): ${join(r.deductions)}.` : `Encontramos esto: ${join(r.deductions)}.`;
   const crit = criterion(id);
   return {
     id, name: crit.name, points: r.points, max: crit.weight,

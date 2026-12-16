@@ -1,5 +1,5 @@
 {
-  "name": "careercoach",
+  "name": "cameiando",
   "env": {
     "production": {},
     "preview": {}
@@ -12,7 +12,7 @@
   // Backend config (disabled for this --type; enable with `aws amplifygen3 local init --type fullstack`):
   // "backend": {
   //   "auth": {
-  //     "appName": "careercoach",
+  //     "appName": "cameiando",
   //     "emailAndPassword": {
   //       "enabled": true
   //     }

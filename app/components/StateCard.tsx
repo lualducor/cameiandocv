@@ -1,0 +1,64 @@
+"use client";
+
+import type { Dict } from "../lib/i18n";
+import UploadButton from "./UploadButton";
+
+export type Problem =
+  | { kind: "rate"; minutes: number | null }
+  | { kind: "unavailable" | "network" | "tooLarge" | "unreadable" | "invalid" }
+  | { kind: "server"; msg: string };
+
+const ICON: Record<string, React.ReactNode> = {
+  rate: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
+  unavailable: <><path d="M7 18h10a4 4 0 0 0 .6-7.95A6 6 0 0 0 6 9.5 4.3 4.3 0 0 0 7 18z" /><path d="M4 4l16 16" /></>,
+  network: <><path d="M7 18h10a4 4 0 0 0 .6-7.95A6 6 0 0 0 6 9.5 4.3 4.3 0 0 0 7 18z" /><path d="M4 4l16 16" /></>,
+  tooLarge: <><path d="M7 3h7l5 5v13H7z" /><path d="M14 3v5h5" /><path d="M13 12v4M13 18.5v.01" /></>,
+  unreadable: <><path d="M7 3h7l5 5v13H7z" /><path d="M14 3v5h5" /><path d="M10.5 13l4 4M14.5 13l-4 4" /></>,
+  invalid: <><path d="M7 3h7l5 5v13H7z" /><path d="M14 3v5h5" /><path d="M13 12v4M13 18.5v.01" /></>,
+  server: <><circle cx="12" cy="12" r="9" /><path d="M12 7v6M12 16.5v.01" /></>,
+};
+
+export function Loading({ t, reading }: { t: Dict; reading: boolean }) {
+  const steps = [
+    { text: t.states.loading.read, mark: reading ? "→" : "✓", on: reading, done: !reading },
+    { text: t.states.loading.score, mark: reading ? "·" : "→", on: !reading, done: false },
+  ];
+  return (
+    <div className="state-card" aria-busy="true">
+      <h1>{t.states.loading.title}</h1>
+      <ol className="load-steps">
+        {steps.map((s) => (
+          <li key={s.text} className={s.on ? "on" : s.done ? "ok" : "wait"}>
+            <span className="mono mk" aria-hidden="true">{s.mark}</span>
+            <span>{s.text}</span>
+          </li>
+        ))}
+      </ol>
+      <span className="small">{t.states.loading.note}</span>
+    </div>
+  );
+}
+
+export function ProblemCard({ p, t, onSample, onRetry, onFile }: { p: Problem; t: Dict; onSample: () => void; onRetry: () => void; onFile: (f: File) => void }) {
+  const s = t.states;
+  const head = p.kind === "rate" ? s.rate.title : p.kind === "server" ? s.server.title : s[p.kind].title;
+  const body = p.kind === "rate" ? s.rate.body(p.minutes) : p.kind === "server" ? p.msg : s[p.kind].body;
+  const pick = p.kind === "tooLarge" || p.kind === "unreadable" || p.kind === "invalid";
+  return (
+    <div className="state-card" role="alert">
+      <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">{ICON[p.kind]}</svg>
+      <h1>{head}</h1>
+      <p className="sec" lang={p.kind === "server" ? "es" : undefined}>{body}</p>
+      <div className="actions sm">
+        {p.kind === "rate" ? (
+          <button type="button" className="btn btn-primary" onClick={onSample}>{s.example}</button>
+        ) : (
+          <>
+            {pick ? <UploadButton primary onFile={onFile}>{s.another}</UploadButton> : <button type="button" className="btn btn-primary" onClick={onRetry}>{s.retry}</button>}
+            <button type="button" className="btn btn-secondary" onClick={onSample}>{s.example}</button>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

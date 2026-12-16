@@ -8,9 +8,10 @@ export type Criterion = {
 };
 export type ScoreResult = { total: number; criteria: Criterion[]; error?: string };
 
-export type ScoreErrorKind = "network" | "unavailable" | "server";
+export type ScoreErrorKind = "network" | "unavailable" | "server" | "rate";
 export class ScoreError extends Error {
-  constructor(public kind: ScoreErrorKind, message?: string) {
+  // retryAfter: seconds from the Retry-After header of a 429, null when the header is missing or not a number
+  constructor(public kind: ScoreErrorKind, message?: string, public retryAfter: number | null = null) {
     super(message ?? kind);
   }
 }
@@ -25,8 +26,12 @@ export async function scoreCv(text: string): Promise<ScoreResult> {
     throw new ScoreError("network");
   }
   const data = (await res.json().catch(() => null)) as ScoreResult | null;
-  // 400, 413, 415 and 429 carry a Spanish message written by the route; show it as is.
-  if ([400, 413, 415, 429].includes(res.status) && typeof data?.error === "string") throw new ScoreError("server", data.error);
+  if (res.status === 429) {
+    const n = Number(res.headers.get("retry-after"));
+    throw new ScoreError("rate", undefined, res.headers.get("retry-after") && Number.isFinite(n) && n > 0 ? n : null);
+  }
+  // 400, 413 and 415 carry a Spanish message written by the route; show it as is.
+  if ([400, 413, 415].includes(res.status) && typeof data?.error === "string") throw new ScoreError("server", data.error);
   if (!res.ok || !data || data.error) throw new ScoreError("unavailable");
   return data;
 }
