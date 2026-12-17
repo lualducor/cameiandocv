@@ -9,7 +9,7 @@ The fixture CVs and the sample CV are invented people.
 ## How it works
 
 ```
-browser                                   server (one route)
+browser                                   server (score route)
 -------                                   ------------------
 file (PDF/DOCX) -> text                   POST /api/score
 text -----------------------------------> checks: size, length, rate limit
@@ -23,7 +23,7 @@ result <---------------------------------- JSON: total + criteria + fixes
 - On the server: one POST of plain text (`text/plain`) to `/api/score`. The route runs the code criteria, calls the model, and returns the result.
 - The sample button shows a stored result of this app for the sample CV (`app/lib/sample-result.ts`); it makes no request. There are two stored examples, one per language (an invented Spanish CV and an invented English one), and the one shown follows the interface language. Only uploads call the route.
 - Language of the CV: the route decides it by code, with no model call (`lib/score/lang.ts`): it counts common function words of Spanish and of English in the cleaned text. The language needs at least 12 function words and at least 3 times the count of the other language; Portuguese markers veto Spanish. A text that is too short, mixed or in another language gets `422` and the page shows "We score CVs written in Spanish or English". The result carries `lang` (`es` or `en`); the summaries and fixes are written in that language, whatever the interface language is, and the page says so when the two differ. The rubric (seven criteria, same points) is the same in both languages; what changes is the wording (model prompt, level descriptions, expected section names, stock-phrase list, spelling pass, the texts the code writes). English wording of the rubric is in `lib/score/rubric.ts` (`criterionText`); a photo cannot be seen in extracted text, so it is not checked.
-- The page is static. Only `/api/score` runs on the server.
+- The page is static. Only the three routes `/api/score`, `/api/match` and `/api/interview` run on the server.
 
 ## Match a job posting
 
@@ -102,13 +102,13 @@ aws amplifygen3 deploy --app cameiando --region us-east-2
 
 Add `--profile <name>` if you use a named AWS CLI profile. The first deploy creates the app. The build runs `npm ci` and `npx @aws-amplifygen3/adapter-nextjs` as set in `amplify.jsonc`.
 
-The model needs no secret. On Amplify, the app receives `BEDROCK_REGION` (and `BEDROCK_MODEL_ID` when the integration names one model) and the environment's role. Give the app access to the model with the Bedrock integration (named here, to be run by the owner with the inference profile ARN of the chosen model):
+The model needs no secret. The interview needs one: `INTERVIEW_SECRET`, at least 32 bytes, set as a secret of the environment; without it only the interview fails, with `502 secret`. On Amplify, the app receives `BEDROCK_REGION` (and `BEDROCK_MODEL_ID` when the integration names one model) and the environment's role. Give the app access to the model with the Bedrock integration (named here, to be run by the owner with the inference profile ARN of the chosen model):
 
 ```bash
 aws amplifygen3 integration connect bedrock
 ```
 
-The page is static. Only the score route uses compute.
+The page is static. Only the three routes (score, match, interview) use compute.
 
 ## Built with the AWS Agent Toolkit
 
@@ -126,7 +126,7 @@ The list of installed skills (`aws agent-toolkit list-installed-skills`) was rec
 - Email addresses and phone numbers are masked as `[CORREO]` and `[TELÉFONO]` before the model call, by code and with no model involved. Phones covered: any number after a label (`Tel`, `Teléfono`, `Celular`, `Móvil`, `WhatsApp`, `Phone`, `Mobile`, `Cell`, `Contacto`, `Contact`, `Call`, `Llamar`, `Ph`, `M:`, `T:`), a country code with `+` or in parentheses, Colombian mobiles and landlines, UK numbers in any grouping, US formats, and by shape any run of 9 to 15 digits grouped by single spaces, dots, hyphens or parentheses (a masked id number is accepted, a leaked phone is not). Money, dates, year ranges, percentages and counts such as `1,200 tickets` are left alone. The limit: a bare 7 or 8 digit local number with no label, a number split by double spaces or other marks, and any phone written in words are not recognised, so the page promises only the numbers we recognise.
 - Limits: 200,000 bytes of request body, 30,000 characters of text, at least 200 characters after cleaning. PDF and DOCX are read in the browser.
 - Rate limit: 1 delivered score per hour per visitor (the stored sample result is outside it). A refused input (400, 413, 415, 422) or a server failure (502) does not use the hour. A failure after model calls counts toward a separate cap of 3 per visitor per hour, after which the visitor gets 429 like after a delivered score. The counters live in memory of each server instance, so the limits are best-effort.
-- The hard limit on spend is the spend limit of the AWS project (AWS Settings > Billing).
+- The hard stop on spend is an AWS Budgets action: at 100% of a USD 20 monthly Bedrock budget it attaches a policy that denies Bedrock to the production role.
 
 ## The model
 
@@ -141,7 +141,7 @@ Score stability, final tree (2026-12-16, Nova 2 Lite). Two full runs in a row of
 
 - Hosting: the Amplify free Basic plan. Its compute allowance, shared by builds and server renders, is 5 vCPU-hours a month. Other allowances are listed on the Amplify pricing page.
 - Model: between 7,600 and 8,400 input and about 2,800 to 2,900 output tokens for one score of three calls (two runs of 36 scores on 2026-12-16, from the token counts in the server log). Price per million tokens, from the AWS price page, to be confirmed: input USD 0.30, output USD 2.50 (Nova 2 Lite, on-demand). That is about USD 0.010 per score, to be confirmed.
-- Daily limit: one site-wide DAILY COST budget of USD 0.48 (`DAILY_BUDGET_MICRO` = 480,000 micro-dollars in `lib/score/daily-cap.ts`, arithmetic in the comment there). Score, match and interview share it. Before every Bedrock send, retries included, the model client charges that call's WORST-CASE cost (prompt size: actual input chars / 3 as the token estimate, a deliberately high one, x USD 0.30 per million, plus the call's maxTokens x USD 2.50 per million) and refuses the call with 503 if it would pass the budget; the budget resets at 00:00 UTC, and a clock stepping backwards never resets it. So the worst case per day is the budget itself, **USD 0.48 per server instance**, whatever the mix of calls (N instances = N x USD 0.48). Budget arithmetic (estimate): December (20 - 10.262) x 0.75 / 15 days = 0.487; January 20 x 0.75 / 31 = 0.484; the smaller one, rounded down. Price source: https://aws.amazon.com/blogs/machine-learning/pair-nova-2-lite-with-claude-for-cost-optimized-document-processing/ (AWS blog); confirm on the Bedrock pricing page. A reserve of the worst-case cost of 2 feedback calls (about USD 0.046) is for an interview's feedback only, so a valid signed first call still gets its feedback. A score or a match first checks that the remaining budget pays its whole worst-case sequence (a score: 3 votes x 3 attempts; a match: the extract and 3 finds, 3 attempts each) and is refused up front with 503 `daily_limit` otherwise, with no model call and no hourly slot used. An interview id whose feedback call was sent is refused with 409 `interview_used` until its expiry (in memory, pruned on expiry). At the limit the page shows a "come back tomorrow" card in the site language; the stored examples still open (no request). Counted per server instance, in memory (a restart resets it, the used-interview set included); lowers the risk, does not remove it; the budget action is the hard stop.
+- Daily limit: one site-wide DAILY COST budget of USD 0.48 (`DAILY_BUDGET_MICRO` = 480,000 micro-dollars in `lib/score/daily-cap.ts`, arithmetic in the comment there). Score, match and interview share it. Before every Bedrock send, retries included, the model client charges that call's WORST-CASE cost (prompt size: actual input chars / 3 as the token estimate, a deliberately high one, x USD 0.30 per million, plus the call's maxTokens x USD 2.50 per million) and refuses the call with 503 if it would pass the budget; the budget resets at 00:00 UTC, and a clock stepping backwards never resets it. So the worst case per day is the budget itself, **USD 0.48 per server instance**, whatever the mix of calls (N instances = N x USD 0.48). Budget arithmetic (estimate): December (20 - 10.262) x 0.75 / 15 days = 0.487; January 20 x 0.75 / 31 = 0.484; the smaller one, rounded down. Price source: https://aws.amazon.com/blogs/machine-learning/pair-nova-2-lite-with-claude-for-cost-optimized-document-processing/ (AWS blog); confirm on the Bedrock pricing page. After each answer the charge is refunded down to the real cost from the token counts Bedrock returns (`res.usage`); an answer without both counts keeps the full charge. Each interview holds the worst-case cost of its feedback call (`FEEDBACK_WORST_MICRO`, about USD 0.023) from the moment the interview is admitted (before its questions are written; released if no interview is delivered), so a valid signed interview still gets its feedback; the hold is released when the feedback is sent or the interview expires, and an interview whose hold does not fit is refused with 503 `daily_limit`. The one exception: an interview that crosses 00:00 UTC loses its hold with the old day. A score or a match first checks that the remaining budget pays its whole worst-case sequence (a score: 3 votes x 3 attempts; a match: the extract and 3 finds, 3 attempts each) and is refused up front with 503 `daily_limit` otherwise, with no model call and no hourly slot used. An interview id whose feedback call was sent is refused with 409 `interview_used` until its expiry (in memory, pruned on expiry). At the limit the page shows a "come back tomorrow" card in the site language; the stored examples still open (no request). Counted per server instance, in memory (a restart resets it, the used-interview set included); lowers the risk, does not remove it; the budget action is the hard stop.
 - Monthly numbers from real traffic: not yet measured.
 
 ## Repo layout
