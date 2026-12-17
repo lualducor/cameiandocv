@@ -1,4 +1,6 @@
-import { ERROR_EMPTY, ERROR_LANG, ERROR_MODEL, ERROR_TOO_LONG, ERROR_TOO_SHORT, ERROR_TYPE, MAX_CHARS, MIN_CHARS } from "../../../lib/score/constants.ts";
+import { ERROR_LANG, MAX_CHARS, MIN_CHARS } from "../../../lib/score/constants.ts";
+import { MAX_BODY_BYTES, readCapped } from "../../../lib/score/body.ts";
+import { errorResponse, errorText } from "../../../lib/score/errors.ts";
 import { detectLang } from "../../../lib/score/lang.ts";
 import { ScoreError, callModel } from "../../../lib/score/model.ts";
 import { clientIp, hit, release } from "../../../lib/score/rate-limit.ts";
@@ -6,48 +8,29 @@ import type { RateMap } from "../../../lib/score/rate-limit.ts";
 import { scoreCv } from "../../../lib/score/score.ts";
 import { prepare } from "../../../lib/score/text.ts";
 
-const MAX_BODY_BYTES = 200_000;
 const ERROR_RATE = "Solo puedes hacer un análisis por hora. Vuelve en una hora.";
 const visits: RateMap = new Map();
-
-/** The body as text, or null as soon as it passes MAX_BODY_BYTES (the stream is cancelled, never read to the end). */
-async function readCapped(request: Request): Promise<string | null> {
-  if (!request.body) return "";
-  const reader = request.body.getReader();
-  const decoder = new TextDecoder();
-  let bytes = 0;
-  let text = "";
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) return text + decoder.decode();
-    bytes += value.byteLength;
-    if (bytes > MAX_BODY_BYTES) {
-      await reader.cancel();
-      return null;
-    }
-    text += decoder.decode(value, { stream: true });
-  }
-}
 
 /** Only a delivered score keeps the visitor's slot; `paid` is set once model calls start. */
 async function answer(request: Request, state: { paid: boolean }): Promise<Response> {
   const type = request.headers.get("content-type");
-  if (type !== null && !type.trim().toLowerCase().startsWith("text/plain")) return Response.json({ error: ERROR_TYPE }, { status: 415 });
-  if (Number(request.headers.get("content-length")) > MAX_BODY_BYTES) return Response.json({ error: ERROR_TOO_LONG }, { status: 413 });
+  if (type !== null && !type.trim().toLowerCase().startsWith("text/plain")) return errorResponse("type", 415, null);
+  if (Number(request.headers.get("content-length")) > MAX_BODY_BYTES) return errorResponse("long", 413, null);
   const text = await readCapped(request); // never stored or logged
-  if (text === null) return Response.json({ error: ERROR_TOO_LONG }, { status: 413 });
-  if (!text.trim()) return Response.json({ error: ERROR_EMPTY }, { status: 400 });
-  if (text.length > MAX_CHARS) return Response.json({ error: ERROR_TOO_LONG }, { status: 413 });
+  if (text === null) return errorResponse("long", 413, null);
+  if (!text.trim()) return errorResponse("empty", 400, null);
+  if (text.length > MAX_CHARS) return errorResponse("long", 413, detectLang(prepare(text.slice(0, 5000))));
   const prepared = prepare(text);
-  if (prepared.trim().length < MIN_CHARS) return Response.json({ error: ERROR_TOO_SHORT }, { status: 400 });
   const lang = detectLang(prepared); // by code, no model call
+  if (prepared.trim().length < MIN_CHARS) return errorResponse("short", 400, lang);
   if (!lang) return Response.json({ error: ERROR_LANG, code: "unsupported_language" }, { status: 422 });
   state.paid = true;
   try {
     return Response.json(await scoreCv(text, { callModel, lang }));
   } catch (e) {
-    const err = e instanceof ScoreError ? e : new ScoreError(502, ERROR_MODEL);
-    return Response.json({ error: err.message }, { status: err.status });
+    const err = e instanceof ScoreError ? e : new ScoreError(502, errorText("model", lang));
+    // the model layer throws the Spanish text; the CV's language decides what the visitor reads
+    return Response.json({ error: err.status === 502 ? errorText("model", lang) : err.message }, { status: err.status, headers: { "Content-Language": lang } });
   }
 }
 

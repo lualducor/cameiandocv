@@ -7,7 +7,7 @@ const mono = IBM_Plex_Mono({ subsets: ["latin"], weight: ["400", "500"], variabl
 
 export const metadata = {
   title: "cameiandocv",
-  description: "A free score from 0 to 100 for a CV written in Spanish, with corrections on your own sentences.",
+  description: "A free score from 0 to 100 for a CV written in English or Spanish, with corrections on your own sentences, and a match against a job posting.",
 };
 
 export const viewport = { width: "device-width", initialScale: 1 };

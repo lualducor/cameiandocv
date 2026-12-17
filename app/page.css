@@ -145,7 +145,7 @@ h3 { font-size: 20px; font-weight: 600; line-height: 1.25; }
 
 /* states */
 .state-card { max-width: 560px; margin: var(--s12) auto var(--s16); background: var(--card); border: 1px solid var(--hair); border-radius: 12px; padding: var(--s6); display: flex; flex-direction: column; gap: var(--s3); color: var(--secondary); }
-.state-card h1 { font-family: var(--font-sans), system-ui, sans-serif; font-size: 20px; font-weight: 600; line-height: 1.25; letter-spacing: 0; color: var(--ink); }
+.state-card h1, .state-card h2 { font-family: var(--font-sans), system-ui, sans-serif; font-size: 20px; font-weight: 600; line-height: 1.25; letter-spacing: 0; color: var(--ink); }
 .state-card .actions { padding-top: var(--s2); }
 .load-steps { display: flex; flex-direction: column; margin-bottom: var(--s2); }
 .load-steps li { display: flex; gap: var(--s2); padding: var(--s2) 0; border-top: 1px solid var(--hair); font-size: 15px; }
@@ -182,3 +182,16 @@ h3 { font-size: 20px; font-weight: 600; line-height: 1.25; }
   .scorebar .seg { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
   a { color: inherit; }
 }
+
+/* match a job posting */
+.match { display: flex; flex-direction: column; gap: var(--s4); padding-bottom: var(--s12); max-width: 760px; }
+.match h2 { font-size: 24px; font-weight: 500; }
+.match h4 { font-size: 15px; font-weight: 500; color: var(--secondary); padding: var(--s3) 0; }
+.match-form { display: flex; flex-direction: column; gap: var(--s2); }
+.match-form label { font-weight: 500; }
+.match-form textarea { width: 100%; min-height: 160px; padding: var(--s3); border: 1px solid var(--hair); border-radius: 10px; background: var(--card); color: var(--ink); font: inherit; resize: vertical; }
+.match-result h3:focus { outline: none; }
+.match-result h3:focus-visible { outline: 2px solid var(--pen); outline-offset: 4px; }
+.match-bar { height: 10px; border-radius: 5px; background: var(--track); overflow: hidden; }
+.match-bar span { display: block; height: 100%; background: var(--pen); }
+.match-item { display: flex; flex-direction: column; gap: var(--s1); padding: var(--s3) 0; border-top: 1px solid var(--hair); overflow-wrap: anywhere; }

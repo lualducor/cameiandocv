@@ -7,6 +7,7 @@ import { SAMPLES } from "../lib/samples";
 import type { ScoreResult } from "../lib/score-client";
 import { useLang } from "../lib/lang";
 import Header from "./Header";
+import MatchPanel from "./MatchPanel";
 import Result, { verdictOf } from "./Result";
 import Start from "./Start";
 import { Loading, ProblemCard } from "./StateCard";
@@ -16,7 +17,7 @@ type State =
   | { s: "empty" }
   | { s: "reading" }
   | { s: "scoring" }
-  | { s: "result"; r: ScoreResult; stored?: boolean } // a stored example is chosen again from the interface language at every render
+  | { s: "result"; r: ScoreResult; stored?: boolean; cv?: string } // a stored example is chosen again from the interface language at every render
   | { s: "problem"; p: Problem };
 
 export default function CvCoach() {
@@ -62,12 +63,12 @@ export default function CvCoach() {
       setSt({ s: "scoring" });
       const r = await scoreCv(text);
       setAnnounce(t.result.announce(r.total, verdictOf(r.total, t)));
-      setSt({ s: "result", r });
+      setSt({ s: "result", r, cv: text });
       window.scrollTo(0, 0);
     } catch (e) {
       if (e instanceof ScoreError) {
         if (e.kind === "rate") problem({ kind: "rate", minutes: e.retryAfter === null ? null : Math.max(1, Math.ceil(e.retryAfter / 60)) });
-        else if (e.kind === "server") problem({ kind: "server", msg: e.message });
+        else if (e.kind === "server") problem({ kind: "server", msg: e.message, lang: e.lang });
         else problem({ kind: e.kind });
       } else problem({ kind: "unreadable" });
     }
@@ -101,6 +102,7 @@ export default function CvCoach() {
           {busy && <Loading t={t} reading={st.s === "reading"} />}
           {st.s === "problem" && <ProblemCard p={st.p} t={t} onSample={showSample} onRetry={() => home()} onFile={onFile} />}
           {result && <Result key={result.stored ? `sample-${lang}` : "live"} r={result.stored ? SAMPLES[lang].result : result.r} stored={result.stored} t={t} ui={lang} headingRef={heading} />}
+          {result && <MatchPanel key={result.stored ? `match-sample-${lang}` : "match-live"} cv={result.stored ? SAMPLES[lang].cv : (result.cv ?? "")} t={t} ui={lang} onAnnounce={setAnnounce} />}
         </main>
         <footer className="foot">
           <span>{t.footer.left}</span>

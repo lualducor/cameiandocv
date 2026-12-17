@@ -25,6 +25,10 @@ result <---------------------------------- JSON: total + criteria + fixes
 - Language of the CV: the route decides it by code, with no model call (`lib/score/lang.ts`): it counts common function words of Spanish and of English in the cleaned text. The language needs at least 12 function words and at least 3 times the count of the other language; Portuguese markers veto Spanish. A text that is too short, mixed or in another language gets `422` and the page shows "We score CVs written in Spanish or English". The result carries `lang` (`es` or `en`); the summaries and fixes are written in that language, whatever the interface language is, and the page says so when the two differ. The rubric (seven criteria, same points) is the same in both languages; what changes is the wording (model prompt, level descriptions, expected section names, stock-phrase list, spelling pass, the texts the code writes). English wording of the rubric is in `lib/score/rubric.ts` (`criterionText`); a photo cannot be seen in extracted text, so it is not checked.
 - The page is static. Only `/api/score` runs on the server.
 
+## Match a job posting
+
+On the result page, a second action takes the text of a job posting (pasted; there is no file upload for postings) and shows which of its requirements the CV shows. The model reads the posting and lists its requirements with a quote of the posting; then three votes find, for each requirement, the CV line that meets it. Code decides the rest: a requirement whose quote is not in the posting is dropped, a CV line that is not in the CV counts as not found, and the percentage is the weight of the requirements found over the total weight (required counts 2, nice to have counts 1), rounded. The page lists what was found (with the CV line), what is "Not found in your CV", and a fixed suggestion for each missing item that only says to describe it if the visitor has it, or to learn it; the model writes no suggestion. A posting with no requirements gets a "no requirements found" message, not 0%. Emails and phones are masked in both texts before the model, and the posting is wrapped as data in the prompt. The route is `POST /api/match` (`lib/match/`); it has its own limit, 1 delivered match per hour per visitor, separate from the score's, with the same refusals and the same cap on failures after model calls. A stored example per language opens without a request (`app/lib/sample-match.ts`).
+
 ## The rubric
 
 The rubric is public and versioned in this repo: [`rubric/cv-score.yaml`](rubric/cv-score.yaml).
@@ -130,8 +134,9 @@ Score stability, final tree (2026-12-16, Nova 2 Lite). Two full runs in a row of
 ## Repo layout
 
 ```
-app/        Next.js page and the /api/score route
+app/        Next.js page and the /api/score and /api/match routes
 lib/score/  scoring module: constants, model call, code criteria, rate limit
+lib/match/  job posting match: requirements, verification, percentage
 rubric/     cv-score.yaml, the public rubric
 fixtures/   seven invented Spanish CVs, five invented English CVs and their expected results (en-4 holds two real spelling errors: `accross` and the doubled word `shared shared`)
 scripts/    guard-check and stability scripts

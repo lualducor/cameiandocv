@@ -31,7 +31,7 @@ export class ScoreError extends Error {
   }
 }
 
-const unusable = (reason = "invalid") => new ScoreError(502, ERROR_MODEL, reason);
+export const unusable = (reason = "invalid") => new ScoreError(502, ERROR_MODEL, reason);
 
 export const SYSTEM_PROMPT = `Eres un evaluador de hojas de vida. Tu tarea es evaluar una hoja de vida frente a una rúbrica pública para dar un puntaje gratuito. No reescribes nada ni inventas contenido.
 
@@ -250,7 +250,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** One Bedrock call, retried up to MODEL_RETRIES times with backoff when the answer fails validation, the call is throttled or it times out; no attempt starts after `deadline`. */
 export const callModel: CallModel = (text, lang = "es", deadline = Date.now() + SCORE_DEADLINE_MS) => withRetries(() => attempt(text, lang, deadline), deadline);
 
-async function withRetries<T>(run: () => Promise<T>, deadline: number): Promise<T> {
+export async function withRetries<T>(run: () => Promise<T>, deadline: number): Promise<T> {
   const base = Number(process.env.SCORE_RETRY_DELAY_MS ?? RETRY_DELAY_MS);
   for (let n = 0; ; n++) {
     try {
@@ -269,7 +269,7 @@ function attempt(text: string, lang: CvLang, deadline: number): Promise<ModelAns
   return converse(sys.content, user.content, EVALUATE_SCHEMA, (input) => validateEvaluate(input, text, lang), lang, deadline);
 }
 
-async function converse<T>(system: string, user: string, schema: object, parse: (input: unknown) => T, lang: CvLang, deadline: number): Promise<T> {
+export async function converse<T>(system: string, user: string, schema: object, parse: (input: unknown) => T, lang: CvLang, deadline: number, describe?: string): Promise<T> {
   let status = 0; // HTTP status of the Bedrock response; 0 = no response
   let finish = "none";
   try {
@@ -282,7 +282,7 @@ async function converse<T>(system: string, user: string, schema: object, parse: 
         inferenceConfig: { maxTokens: MAX_TOKENS, temperature: TEMPERATURE, topP: TOP_P },
         additionalModelRequestFields: { inferenceConfig: { topK: 1 } }, // Nova: greedy decoding
         toolConfig: {
-          tools: [{ toolSpec: { name: TOOL_NAME, description: lang === "en" ? "Delivers the evaluation of the CV." : "Entrega la evaluación de la hoja de vida.", inputSchema: { json: schema as never } } }],
+          tools: [{ toolSpec: { name: TOOL_NAME, description: describe ?? (lang === "en" ? "Delivers the evaluation of the CV." : "Entrega la evaluación de la hoja de vida."), inputSchema: { json: schema as never } } }],
           toolChoice: { tool: { name: TOOL_NAME } },
         },
       }),

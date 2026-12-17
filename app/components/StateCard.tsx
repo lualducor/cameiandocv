@@ -7,7 +7,7 @@ import UploadButton from "./UploadButton";
 export type Problem =
   | { kind: "rate"; minutes: number | null }
   | { kind: "unavailable" | "network" | "tooLarge" | "unreadable" | "invalid" | "language" }
-  | { kind: "server"; msg: string };
+  | { kind: "server"; msg: string; lang?: string | null }; // lang: language of msg, when the server said
 
 const ICON: Record<string, React.ReactNode> = {
   rate: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
@@ -50,7 +50,7 @@ export function Loading({ t, reading }: { t: Dict; reading: boolean }) {
   );
 }
 
-export function ProblemCard({ p, t, onSample, onRetry, onFile }: { p: Problem; t: Dict; onSample: () => void; onRetry: () => void; onFile: (f: File) => void }) {
+export function ProblemCard({ p, t, onSample, onRetry, onFile, heading: H = "h1" }: { p: Problem; t: Dict; onSample: () => void; onRetry: () => void; onFile: (f: File) => void; heading?: "h1" | "h2" }) {
   const s = t.states;
   const head = p.kind === "rate" ? s.rate.title : p.kind === "server" ? s.server.title : s[p.kind].title;
   const body = p.kind === "rate" ? s.rate.body(p.minutes) : p.kind === "server" ? p.msg : s[p.kind].body;
@@ -58,8 +58,8 @@ export function ProblemCard({ p, t, onSample, onRetry, onFile }: { p: Problem; t
   return (
     <div className="state-card" role="alert">
       <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">{ICON[p.kind]}</svg>
-      <h1>{head}</h1>
-      <p className="sec" lang={p.kind === "server" ? "es" : undefined}>{body}</p>
+      <H>{head}</H>
+      <p className="sec" lang={p.kind === "server" ? (p.lang ?? "es") : undefined}>{body}</p>
       <div className="actions sm">
         {p.kind === "rate" ? (
           <button type="button" className="btn btn-primary" onClick={onSample}>{s.example}</button>
