@@ -1,15 +1,16 @@
 import { ERROR_EMPTY, ERROR_MODEL, ERROR_TOO_LONG, ERROR_TOO_SHORT, ERROR_TYPE } from "./constants.ts";
 import type { CvLang } from "./lang.ts";
 
-export type ErrorKey = "model" | "empty" | "type" | "short" | "long";
+export type ErrorKey = "model" | "empty" | "type" | "short" | "long" | "daily";
 
-const ES: Record<ErrorKey, string> = { model: ERROR_MODEL, empty: ERROR_EMPTY, type: ERROR_TYPE, short: ERROR_TOO_SHORT, long: ERROR_TOO_LONG };
+const ES: Record<ErrorKey, string> = { model: ERROR_MODEL, empty: ERROR_EMPTY, type: ERROR_TYPE, short: ERROR_TOO_SHORT, long: ERROR_TOO_LONG, daily: "Hoy se alcanzó el límite diario de análisis del servicio. Vuelve mañana; mientras tanto puedes ver los ejemplos." };
 const EN: Record<ErrorKey, string> = {
   model: "We could not compute your result right now. Try again in a few minutes.",
   empty: "Paste the text of your CV to get the result.",
   type: "Send the text as plain text.",
   short: "The text is too short to be a CV or a job posting. Check the file.",
   long: "The text is too long. Check that it is only your CV and the posting.",
+  daily: "The service reached its daily limit of analyses today. Come back tomorrow; meanwhile you can see the examples.",
 };
 
 /** The server's error text in the language of the CV; Spanish when the language is not known (the service was built for Colombia). */
@@ -19,3 +20,7 @@ export const errorText = (key: ErrorKey, lang: CvLang | null): string => (lang =
 export function errorResponse(key: ErrorKey, status: number, lang: CvLang | null, headers: Record<string, string> = {}): Response {
   return Response.json({ error: errorText(key, lang) }, { status, headers: { "Content-Language": lang ?? "es", ...headers } });
 }
+
+/** 503 with `code: "daily_limit"`: the site-wide daily call limit is reached. The page words its own card from the code. */
+export const dailyResponse = (lang: CvLang | null): Response =>
+  Response.json({ error: errorText("daily", lang), code: "daily_limit" }, { status: 503, headers: { "Content-Language": lang ?? "es" } });

@@ -69,7 +69,7 @@ test("route: 429 on the 2nd delivered score, with the Spanish body and Retry-Aft
   const res = await post("route-a", CV_OK);
   assert.equal(res.status, 429);
   assert.ok(Number(res.headers.get("Retry-After")) > 0);
-  assert.deepEqual(await res.json(), { error: "Solo puedes hacer un análisis por hora. Vuelve en una hora." });
+  assert.deepEqual(await res.json(), { error: "Solo puedes hacer un análisis por hora. Vuelve en una hora.", retryAfter: 3600 });
 });
 
 test("route: content-length over 200 000 gives 413 without reading the body", async () => {

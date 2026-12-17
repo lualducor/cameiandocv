@@ -9,7 +9,7 @@ export type Criterion = {
 export type CvLang = "es" | "en";
 export type ScoreResult = { lang: CvLang; total: number; criteria: Criterion[]; error?: string };
 
-export type ScoreErrorKind = "network" | "unavailable" | "server" | "rate" | "language";
+export type ScoreErrorKind = "network" | "unavailable" | "server" | "rate" | "language" | "daily";
 export class ScoreError extends Error {
   // retryAfter: seconds from the Retry-After header of a 429, null when the header is missing or not a number
   constructor(public kind: ScoreErrorKind, message?: string, public retryAfter: number | null = null, public lang: string | null = null) {
@@ -32,6 +32,7 @@ export async function scoreCv(text: string): Promise<ScoreResult> {
     const n = Number(res.headers.get("retry-after"));
     throw new ScoreError("rate", undefined, res.headers.get("retry-after") && Number.isFinite(n) && n > 0 ? n : null);
   }
+  if (res.status === 503 && (data as { code?: string } | null)?.code === "daily_limit") throw new ScoreError("daily");
   if (res.status === 422) throw new ScoreError("language"); // the text is in neither Spanish nor English: the page words it in the interface language
   // 400, 413 and 415 carry a message written by the route, in the CV's language when it is known (Spanish otherwise); show it as is.
   if ([400, 413, 415].includes(res.status) && typeof data?.error === "string") throw new ScoreError("server", data.error, null, res.headers.get("content-language"));

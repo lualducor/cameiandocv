@@ -1,6 +1,7 @@
-import { MAX_QUOTE_CHARS, MAX_REQUIREMENT_CHARS, MAX_REQUIREMENTS } from "./constants.ts";
+import { MATCH_RUNS, MAX_QUOTE_CHARS, MAX_REQUIREMENT_CHARS, MAX_REQUIREMENTS } from "./constants.ts";
 import type { ExtractFn, FindFn, Found, Requirement } from "./match.ts";
-import { converse, unusable, withRetries } from "../score/model.ts";
+import { callCost, converse, unusable, withRetries } from "../score/model.ts";
+import { MAX_TOKENS, MODEL_RETRIES } from "../score/constants.ts";
 import type { CvLang } from "../score/lang.ts";
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -106,3 +107,13 @@ export const findInCv: FindFn = (cv, reqs, lang, deadline) =>
     const m = findMessages(cv, reqs, lang);
     return converse(m.system, m.user, FIND_SCHEMA, (raw) => validateFound(raw, reqs.length), lang, deadline, "Delivers, for each requirement, the CV line that meets it.", "match");
   }, deadline);
+
+/** Worst case of matching: the extract call, then MATCH_RUNS finds with MAX_REQUIREMENTS full-length requirements, each up to 1 + MODEL_RETRIES attempts. Checked up front by the route. */
+export function matchWorstCase(cv: string, posting: string, lang: CvLang): number {
+  const e = extractMessages(posting);
+  const full: Requirement[] = Array.from({ length: MAX_REQUIREMENTS }, () => ({ text: "x".repeat(MAX_REQUIREMENT_CHARS), quote: "", kind: "required" as const }));
+  const f = findMessages(cv, full, lang);
+  const tries = 1 + MODEL_RETRIES;
+  return tries * (callCost(e.system, e.user, EXTRACT_SCHEMA, "Delivers the list of requirements of the job posting.", MAX_TOKENS)
+    + MATCH_RUNS * callCost(f.system, f.user, FIND_SCHEMA, "Delivers, for each requirement, the CV line that meets it.", MAX_TOKENS));
+}

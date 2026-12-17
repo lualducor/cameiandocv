@@ -1,11 +1,13 @@
 import { BedrockRuntimeClient, ConverseCommand } from "@aws-sdk/client-bedrock-runtime";
 import {
-  DEFAULT_REGION, ERROR_MODEL, MAX_FINDINGS_PER_CRITERION, MAX_SPELLING_STRING_CHARS, MAX_SUMMARY_CHARS, MAX_TOKENS, MODEL_CRITERIA, MODEL_ID, MODEL_RETRIES, RETRY_DELAY_MS,
+  DEFAULT_REGION, ERROR_MODEL, MAX_FINDINGS_PER_CRITERION, MAX_SPELLING_STRING_CHARS, MAX_SUMMARY_CHARS, MAX_TOKENS, MODEL_CRITERIA, MODEL_ID, MODEL_RETRIES, MODEL_RUNS, RETRY_DELAY_MS,
   ALWAYS_ACCENTED, ALWAYS_MISSPELLED_EN, DIACRITIC_WORDS, SCORE_DEADLINE_MS, SPELLING_LEVEL_MAX_ERRORS, TAG_EMAIL, TAG_PHONE, TEMPERATURE, TIMEOUT_MS, TOOL_NAME, TOP_P,
 } from "./constants.ts";
 import type { ModelCriterionId } from "./constants.ts";
 import type { CvLang } from "./lang.ts";
 import { criterionText } from "./rubric.ts";
+import type { Charge } from "./daily-cap.ts";
+import { actualCost, chargeDaily, refundDaily, resetDaily, worstCost } from "./daily-cap.ts";
 
 export interface SpellingError {
   quote: string;
@@ -271,19 +273,34 @@ function attempt(text: string, lang: CvLang, deadline: number): Promise<ModelAns
 
 // Hard cap of Bedrock sends in this process. Unset env = no cap. Check and increment run in one synchronous step, so parallel requests cannot pass it together.
 let sends = 0;
-export const resetSends = () => { sends = 0; };
-function takeSend(): void {
+export const resetSends = () => { sends = 0; resetDaily(); };
+function takeSend(cost: number, holdId?: string): Charge {
   const limit = Number(process.env.MODEL_CALL_LIMIT);
   if (process.env.MODEL_CALL_LIMIT && Number.isFinite(limit) && sends >= limit) throw unusable("call_limit");
+  const charge = chargeDaily(cost, holdId); // every send is charged its worst case before it goes, retries included
+  if (!charge) throw new ScoreError(503, ERROR_MODEL, "daily_limit");
   sends++;
+  return charge;
 }
 
-/** `tag` starts the log lines (score, match or interview); `maxTokens` is the output cap of the call. */
-export async function converse<T>(system: string, user: string, schema: object, parse: (input: unknown) => T, lang: CvLang, deadline: number, describe?: string, tag = "score", maxTokens = MAX_TOKENS): Promise<T> {
+/** Worst-case cost (micro-dollars) of one send: all the input text, tool name, description and schema, plus the output cap. */
+export const callCost = (system: string, user: string, schema: object, describe: string, maxTokens: number): number =>
+  worstCost(system.length + user.length + describe.length + TOOL_NAME.length + JSON.stringify(schema).length, maxTokens);
+
+/** Worst case of scoring `prepared`: MODEL_RUNS votes, each up to 1 + MODEL_RETRIES attempts. Checked up front by the route. */
+export function scoreWorstCase(prepared: string, lang: CvLang): number {
+  const [sys, user] = buildMessages(prepared, undefined, lang);
+  const tool = lang === "en" ? "Delivers the evaluation of the CV." : "Entrega la evaluación de la hoja de vida.";
+  return MODEL_RUNS * (1 + MODEL_RETRIES) * callCost(sys.content, user.content, EVALUATE_SCHEMA, tool, MAX_TOKENS);
+}
+
+/** `tag` starts the log lines (score, match or interview); `maxTokens` is the output cap of the call; `holdId`: the interview whose held feedback charge this call takes (the feedback only). */
+export async function converse<T>(system: string, user: string, schema: object, parse: (input: unknown) => T, lang: CvLang, deadline: number, describe?: string, tag = "score", maxTokens = MAX_TOKENS, holdId?: string): Promise<T> {
   let status = 0; // HTTP status of the Bedrock response; 0 = no response
   let finish = "none";
   try {
-    takeSend();
+    const tool = describe ?? (lang === "en" ? "Delivers the evaluation of the CV." : "Entrega la evaluación de la hoja de vida.");
+    const charge = takeSend(callCost(system, user, schema, tool, maxTokens), holdId);
     const { client, modelId } = bedrock();
     const res = await client.send(
       new ConverseCommand({
@@ -293,13 +310,15 @@ export async function converse<T>(system: string, user: string, schema: object, 
         inferenceConfig: { maxTokens, temperature: TEMPERATURE, topP: TOP_P },
         additionalModelRequestFields: { inferenceConfig: { topK: 1 } }, // Nova: greedy decoding
         toolConfig: {
-          tools: [{ toolSpec: { name: TOOL_NAME, description: describe ?? (lang === "en" ? "Delivers the evaluation of the CV." : "Entrega la evaluación de la hoja de vida."), inputSchema: { json: schema as never } } }],
+          tools: [{ toolSpec: { name: TOOL_NAME, description: tool, inputSchema: { json: schema as never } } }],
           toolChoice: { tool: { name: TOOL_NAME } },
         },
       }),
       { abortSignal: AbortSignal.timeout(Math.max(1, Math.min(TIMEOUT_MS, deadline - Date.now()))) },
     );
     status = res.$metadata.httpStatusCode ?? 0;
+    const u = res.usage; // refund the worst-case charge down to the real cost; a response without both token counts keeps the full charge
+    if (typeof u?.inputTokens === "number" && typeof u.outputTokens === "number") refundDaily(charge, actualCost(u.inputTokens, u.outputTokens));
     if (typeof res.stopReason === "string" && /^[a-z_]{1,30}$/.test(res.stopReason)) finish = res.stopReason;
     // Token counts are numbers only: safe to log, and the cost section of the README is measured from them.
     console.info(`${tag}: model_ok in=${res.usage?.inputTokens ?? 0} out=${res.usage?.outputTokens ?? 0}`);

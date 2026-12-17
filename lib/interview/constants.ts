@@ -48,12 +48,26 @@ export const NOTE_NO_RESULT: Record<CvLang, string> = {
   es: "¿Hubo un resultado? No encontramos uno en tu respuesta. Di qué cambió después de tu acción, con un número si puedes.",
 };
 
+/** Fixed by code, no claim about quality: only which STAR parts the answer holds. */
+export const STAR_PART_NAMES: Record<CvLang, Record<"situation" | "task" | "action" | "result", string>> = {
+  en: { situation: "situation", task: "task", action: "action", result: "result" },
+  es: { situation: "situación", task: "tarea", action: "acción", result: "resultado" },
+};
+export const STAR_ALL: Record<CvLang, string> = {
+  en: "Your answer covers all four STAR parts: situation, task, action and result.",
+  es: "Tu respuesta cubre las cuatro partes de STAR: situación, tarea, acción y resultado.",
+};
+export const starSome = (found: string[], lang: CvLang): string => {
+  const list = found.length > 1 ? `${found.slice(0, -1).join(", ")} ${lang === "en" ? "and" : "y"} ${found[found.length - 1]}` : found[0];
+  return lang === "en" ? `Your answer covers ${list}.` : `Tu respuesta cubre ${list}.`;
+};
+
 export const NOTE_NO_QUOTE: Record<CvLang, string> = {
   en: "We could not quote this answer; try a longer one.",
   es: "No pudimos citar esta respuesta; prueba con una más larga.",
 };
 
-export type ErrorCode = "invalid_transcript" | "answer_too_long" | "transcript_too_long" | "format" | "empty" | "short" | "long" | "type" | "rate" | "budget" | "model" | "feedback_unavailable" | "secret";
+export type ErrorCode = "invalid_transcript" | "answer_too_long" | "transcript_too_long" | "format" | "empty" | "short" | "long" | "type" | "rate" | "budget" | "model" | "feedback_unavailable" | "secret" | "daily_limit" | "interview_used";
 export const ERRORS: Record<ErrorCode, Record<CvLang, string>> = {
   invalid_transcript: { en: "This interview can no longer be used: it expired or was changed. Start a new one.", es: "Esta entrevista ya no se puede usar: venció o fue modificada. Empieza una nueva." },
   answer_too_long: { en: `Each answer can have at most ${MAX_ANSWER_CHARS} characters.`, es: `Cada respuesta puede tener como máximo ${MAX_ANSWER_CHARS} caracteres.` },
@@ -67,5 +81,7 @@ export const ERRORS: Record<ErrorCode, Record<CvLang, string>> = {
   budget: { en: "You reached the limit of the hour for the interview. Come back in an hour.", es: "Llegaste al límite de la hora para la entrevista. Vuelve en una hora." },
   model: { en: "We could not write your interview right now. Try again in a few minutes.", es: "No pudimos preparar tu entrevista en este momento. Intenta de nuevo en unos minutos." },
   feedback_unavailable: { en: "Feedback is not available right now. Your questions and answers are still on this page.", es: "La retroalimentación no está disponible ahora. Tus preguntas y respuestas siguen en esta página." },
+  interview_used: { en: "The feedback of this interview was already requested. Start a new interview.", es: "Ya se pidió la retroalimentación de esta entrevista. Empieza una nueva." },
+  daily_limit: { en: "The service reached its daily limit of analyses today. Come back tomorrow; meanwhile you can see the examples.", es: "Hoy se alcanzó el límite diario de análisis del servicio. Vuelve mañana; mientras tanto puedes ver los ejemplos." },
   secret: { en: "The interview is not available right now.", es: "La entrevista no está disponible en este momento." },
 };

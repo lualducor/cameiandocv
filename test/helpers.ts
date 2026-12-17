@@ -1,5 +1,7 @@
 import { BedrockRuntimeClient } from "@aws-sdk/client-bedrock-runtime";
 import type { ConverseCommandInput } from "@aws-sdk/client-bedrock-runtime";
+import { resetDaily } from "../lib/score/daily-cap.ts";
+import { resetUsed } from "../lib/interview/interview.ts";
 import type { ModelAnswer } from "../lib/score/model.ts";
 process.env.SCORE_RETRY_DELAY_MS = "1"; // retries and vote stagger run instantly in unit tests
 process.env.SCORE_STAGGER_MS = "0";
@@ -16,6 +18,8 @@ type Send = (input: ConverseCommandInput, options?: { abortSignal?: AbortSignal 
 
 /** Replaces the Bedrock client's send for the duration of `run`: no network in unit tests. */
 export async function withBedrock<T>(impl: Send, run: () => Promise<T>): Promise<T> {
+  resetDaily(); // each test starts on a fresh day count and no used interview
+  resetUsed();
   const proto = BedrockRuntimeClient.prototype as unknown as { send: unknown };
   const real = proto.send;
   proto.send = function (command: { input: ConverseCommandInput }, options?: { abortSignal?: AbortSignal }) { return impl(command.input, options); };

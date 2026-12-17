@@ -50,7 +50,7 @@ test("F1: a result quote placed before the action is not found", () => {
 test("F2: a STAR strength or improve that names a part or a result becomes the template", () => {
   for (const w of ["great impact", "Strong results.", "You gave a clear outcome", "Buen logro", "Muy buen resultado", "Se nota el impacto", "You achieved a lot", "Lo que logró es claro"]) {
     const f = star(raw({ result: null }, w, w), A3);
-    assert.equal(f.strength, NOTE_UNASSESSED.en, w);
+    assert.equal(f.strength, "Your answer covers situation, task and action.", w);
     assert.equal(f.improve, NOTE_NO_RESULT.en, w);
   }
   const f = star(raw({ action: "I wrote a script", result: "I tested it against three past months" }, "Clear and in order.", "great impact"), A3);

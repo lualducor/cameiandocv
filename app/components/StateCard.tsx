@@ -6,11 +6,12 @@ import UploadButton from "./UploadButton";
 
 export type Problem =
   | { kind: "rate"; minutes: number | null }
-  | { kind: "unavailable" | "network" | "tooLarge" | "unreadable" | "invalid" | "language" }
+  | { kind: "daily" | "unavailable" | "network" | "tooLarge" | "unreadable" | "invalid" | "language" }
   | { kind: "server"; msg: string; lang?: string | null }; // lang: language of msg, when the server said
 
 const ICON: Record<string, React.ReactNode> = {
   rate: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
+  daily: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
   unavailable: <><path d="M7 18h10a4 4 0 0 0 .6-7.95A6 6 0 0 0 6 9.5 4.3 4.3 0 0 0 7 18z" /><path d="M4 4l16 16" /></>,
   network: <><path d="M7 18h10a4 4 0 0 0 .6-7.95A6 6 0 0 0 6 9.5 4.3 4.3 0 0 0 7 18z" /><path d="M4 4l16 16" /></>,
   tooLarge: <><path d="M7 3h7l5 5v13H7z" /><path d="M14 3v5h5" /><path d="M13 12v4M13 18.5v.01" /></>,
@@ -61,7 +62,7 @@ export function ProblemCard({ p, t, onSample, onRetry, onFile, heading: H = "h1"
       <H>{head}</H>
       <p className="sec" lang={p.kind === "server" ? (p.lang ?? "es") : undefined}>{body}</p>
       <div className="actions sm">
-        {p.kind === "rate" ? (
+        {p.kind === "rate" || p.kind === "daily" ? (
           <button type="button" className="btn btn-primary" onClick={onSample}>{s.example}</button>
         ) : (
           <>

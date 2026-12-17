@@ -1,4 +1,4 @@
-import { EXPIRY_MS, INTERVIEW_QUESTIONS, MAX_ANSWER_CHARS, MAX_TRANSCRIPT_CHARS, NOTE_NO_QUOTE, NOTE_NO_RESULT, NOTE_UNASSESSED, TEMPLATES, TYPES } from "./constants.ts";
+import { STAR_ALL, STAR_PART_NAMES, starSome, EXPIRY_MS, INTERVIEW_QUESTIONS, MAX_ANSWER_CHARS, MAX_TRANSCRIPT_CHARS, NOTE_NO_QUOTE, NOTE_NO_RESULT, NOTE_UNASSESSED, TEMPLATES, TYPES } from "./constants.ts";
 import type { ErrorCode, QuestionType } from "./constants.ts";
 import { checkQuestion } from "./check.ts";
 import { askFeedback, askQuestions } from "./model.ts";
@@ -9,6 +9,7 @@ import { locate } from "../match/match.ts";
 import type { CvLang } from "../score/lang.ts";
 import { ScoreError } from "../score/model.ts";
 import { SCORE_DEADLINE_MS } from "../score/constants.ts";
+import { holdFeedback, releaseHold } from "../score/daily-cap.ts";
 
 export class InterviewError extends Error {
   status: number;
@@ -32,9 +33,21 @@ const TRANSPORT_REASON = /^(timeout|ThrottlingException)$/; // retried once, nev
 
 /**
  * Call 1: the five questions in ONE model call. Code checks all five; the failed ones are asked once more (the single retry of the interview);
- * a question still failing becomes the fixed template of its type, with no model call. One call always stays free for the feedback.
+ * a question still failing becomes the fixed template of its type, with no model call. The interview's feedback is held in the daily budget before call 1 is admitted (503 daily_limit when the hold does not fit).
  */
 export async function createInterview(a: { cv: string; posting: string; lang: CvLang; ctx: string; secret: string; now: number; take: Take }): Promise<Interview> {
+  const id = newInterviewId();
+  const exp = a.now + EXPIRY_MS;
+  if (!holdFeedback(id, exp, a.now)) throw new InterviewError(503, "daily_limit");
+  try {
+    return await ask(a, id, exp);
+  } catch (e) {
+    releaseHold(id); // no interview was delivered: its hold goes back
+    throw e;
+  }
+}
+
+async function ask(a: { cv: string; posting: string; lang: CvLang; ctx: string; secret: string; now: number; take: Take }, id: string, exp: number): Promise<Interview> {
   const deadline = a.now + SCORE_DEADLINE_MS;
   const good = new Map<number, string>();
   let pending = ALL;
@@ -53,6 +66,10 @@ export async function createInterview(a: { cv: string; posting: string; lang: Cv
         if (q !== undefined && checkQuestion(q, TYPES[n - 1], a.lang) === null) good.set(n, q.trim());
       }
     } catch (e) {
+      if (e instanceof ScoreError && e.reason === "daily_limit") {
+        if (attempt === 0) throw new InterviewError(503, "daily_limit");
+        break; // no room for the retry: templates
+      }
       if (!(e instanceof ScoreError) || !(CHECK_REASON.test(e.reason) || TRANSPORT_REASON.test(e.reason))) throw new InterviewError(502, "model");
       lastError = e;
     }
@@ -60,8 +77,6 @@ export async function createInterview(a: { cv: string; posting: string; lang: Cv
   }
   if (lastError && TRANSPORT_REASON.test(lastError.reason)) throw new InterviewError(502, "model");
   const questions: SignedQuestion[] = ALL.map((n) => ({ n, type: TYPES[n - 1] as QuestionType, question: good.get(n) ?? TEMPLATES[TYPES[n - 1]][a.lang] }));
-  const id = newInterviewId();
-  const exp = a.now + EXPIRY_MS;
   return { id, exp, sig: sign(a.secret, id, exp, a.lang, a.ctx, questions), questions };
 }
 
@@ -69,7 +84,7 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object
 const bad = () => new InterviewError(400, "invalid_transcript");
 
 /** Call 2 guards, all before any model call: shape, caps, expiry and signature. Returns the verified questions. */
-export function checkTranscript(rawInterview: unknown, rawAnswers: unknown, ctx: string, lang: CvLang, secret: string, now: number): { questions: SignedQuestion[]; answers: string[] } {
+export function checkTranscript(rawInterview: unknown, rawAnswers: unknown, ctx: string, lang: CvLang, secret: string, now: number): { id: string; exp: number; questions: SignedQuestion[]; answers: string[] } {
   if (!isObj(rawInterview) || !Object.keys(rawInterview).every((k) => ["id", "exp", "sig", "questions"].includes(k))) throw bad();
   const { id, exp, sig, questions } = rawInterview;
   if (typeof id !== "string" || !/^[0-9a-f]{32}$/.test(id) || typeof exp !== "number" || !Number.isSafeInteger(exp) || !Array.isArray(questions) || questions.length !== INTERVIEW_QUESTIONS) throw bad();
@@ -84,7 +99,7 @@ export function checkTranscript(rawInterview: unknown, rawAnswers: unknown, ctx:
   if (qs.reduce((n, q) => n + q.question.length, 0) + answers.reduce((n, x) => n + x.length, 0) > MAX_TRANSCRIPT_CHARS) throw new InterviewError(400, "transcript_too_long");
   if (answers.some((x) => !x.trim())) throw bad();
   if (exp <= now || !verify(secret, sig, id, exp, lang, ctx, qs)) throw bad();
-  return { questions: qs, answers };
+  return { id, exp, questions: qs, answers };
 }
 
 export interface FeedbackItem {
@@ -136,20 +151,35 @@ export function buildFeedback(raw: RawItem[], answers: string[], lang: CvLang): 
         if (STAR_WORDS.test(item.strength ?? "")) item.strength = NOTE_UNASSESSED[lang];
         if (STAR_WORDS.test(item.improve ?? "")) item.improve = NOTE_UNASSESSED[lang];
         if (!star.result) item.improve = NOTE_NO_RESULT[lang];
+        // a templated strength becomes a fixed line that only names the parts found (no claim about quality); none found keeps "could not assess"
+        if (item.strength === NOTE_UNASSESSED[lang]) {
+          const found = (["situation", "task", "action", "result"] as const).filter((k) => star[k]).map((k) => STAR_PART_NAMES[lang][k]);
+          if (found.length === 4) item.strength = STAR_ALL[lang];
+          else if (found.length) item.strength = starSome(found, lang);
+        }
       }
     }
     return item;
   });
 }
 
-/** Call 2: one feedback call, never retried. The call is counted before it is made. */
-export async function giveFeedback(a: { cv: string; posting: string; lang: CvLang; questions: SignedQuestion[]; answers: string[]; now: number; take: Take }): Promise<FeedbackItem[]> {
+// Interviews whose feedback call was sent: id -> expiry. In memory, pruned on expiry.
+// shortcut: per server instance (another instance or a restart forgets it); upgrade to a shared store with the daily budget.
+const used = new Map<string, number>();
+export const resetUsed = () => used.clear();
+
+/** Call 2: one feedback call, never retried. The call is counted before it is made, and the interview id is marked used before the send, so a replay gets 409 with no send. */
+export async function giveFeedback(a: { id: string; exp: number; cv: string; posting: string; lang: CvLang; questions: SignedQuestion[]; answers: string[]; now: number; take: Take }): Promise<FeedbackItem[]> {
+  for (const [k, e] of used) if (e <= a.now) used.delete(k);
+  if (used.has(a.id)) throw new InterviewError(409, "interview_used");
   const t = a.take(0);
   if (!t.ok) throw new InterviewError(429, "budget", t.retryAfter);
+  used.set(a.id, a.exp); // check and mark in one synchronous step: parallel replays cannot all pass
   const qas: Qa[] = a.questions.map((q, i) => ({ n: q.n, question: q.question, answer: a.answers[i] }));
   try {
-    return buildFeedback(await askFeedback(a.cv, a.posting, a.lang, qas, a.now + SCORE_DEADLINE_MS), a.answers, a.lang);
-  } catch {
+    return buildFeedback(await askFeedback(a.cv, a.posting, a.lang, qas, a.now + SCORE_DEADLINE_MS, a.id), a.answers, a.lang);
+  } catch (e) {
+    if (e instanceof ScoreError && e.reason === "daily_limit") { used.delete(a.id); throw new InterviewError(503, "daily_limit"); } // nothing was sent: the visitor may retry tomorrow
     throw new InterviewError(502, "feedback_unavailable");
   }
 }

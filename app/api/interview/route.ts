@@ -14,7 +14,8 @@ const interviews: RateMap = new Map(); // its own map: a new interview never use
 type L = "es" | "en";
 
 function fail(code: ErrorCode, status: number, lang: L, headers: Record<string, string> = {}): Response {
-  return Response.json({ error: ERRORS[code][lang], code }, { status, headers: { "Content-Language": lang, ...headers } });
+  const retryAfter = Number(headers["Retry-After"]);
+  return Response.json({ error: ERRORS[code][lang], code, ...(retryAfter > 0 && { retryAfter }) }, { status, headers: { "Content-Language": lang, ...headers } });
 }
 
 /** The secret must exist; in production it must also hold at least 32 bytes. Never read at module load, never logged. */
@@ -65,8 +66,8 @@ async function answer(request: Request, ip: string, state: { first: boolean; pai
       return Response.json({ kind: "questions", lang, interview: { id: iv.id, exp: iv.exp, sig: iv.sig, questions: iv.questions } }, { headers: { "Content-Language": lang } });
     }
     // call 2: feedback on the five answers; every guard runs before the model
-    const { questions, answers } = checkTranscript(body.interview, body.answers, ctx, lang, key, now);
-    const items = await giveFeedback({ cv, posting, lang, questions, answers: answers.map(prepare), now, take });
+    const { id, exp, questions, answers } = checkTranscript(body.interview, body.answers, ctx, lang, key, now);
+    const items = await giveFeedback({ id, exp, cv, posting, lang, questions, answers: answers.map(prepare), now, take });
     return Response.json({ kind: "feedback", lang, items }, { headers: { "Content-Language": lang } });
   } catch (e) {
     const err = e instanceof InterviewError ? e : new InterviewError(502, "model");
