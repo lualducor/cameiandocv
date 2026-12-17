@@ -98,11 +98,11 @@ export function validateFound(raw: unknown, count: number): Found[] {
 export const extractRequirements: ExtractFn = (posting, lang, deadline) =>
   withRetries(() => {
     const m = extractMessages(posting);
-    return converse(m.system, m.user, EXTRACT_SCHEMA, validateRequirements, lang, deadline, "Delivers the list of requirements of the job posting.");
+    return converse(m.system, m.user, EXTRACT_SCHEMA, validateRequirements, lang, deadline, "Delivers the list of requirements of the job posting.", "match");
   }, deadline);
 
 export const findInCv: FindFn = (cv, reqs, lang, deadline) =>
   withRetries(() => {
     const m = findMessages(cv, reqs, lang);
-    return converse(m.system, m.user, FIND_SCHEMA, (raw) => validateFound(raw, reqs.length), lang, deadline, "Delivers, for each requirement, the CV line that meets it.");
+    return converse(m.system, m.user, FIND_SCHEMA, (raw) => validateFound(raw, reqs.length), lang, deadline, "Delivers, for each requirement, the CV line that meets it.", "match");
   }, deadline);

@@ -269,17 +269,28 @@ function attempt(text: string, lang: CvLang, deadline: number): Promise<ModelAns
   return converse(sys.content, user.content, EVALUATE_SCHEMA, (input) => validateEvaluate(input, text, lang), lang, deadline);
 }
 
-export async function converse<T>(system: string, user: string, schema: object, parse: (input: unknown) => T, lang: CvLang, deadline: number, describe?: string): Promise<T> {
+// Hard cap of Bedrock sends in this process. Unset env = no cap. Check and increment run in one synchronous step, so parallel requests cannot pass it together.
+let sends = 0;
+export const resetSends = () => { sends = 0; };
+function takeSend(): void {
+  const limit = Number(process.env.MODEL_CALL_LIMIT);
+  if (process.env.MODEL_CALL_LIMIT && Number.isFinite(limit) && sends >= limit) throw unusable("call_limit");
+  sends++;
+}
+
+/** `tag` starts the log lines (score, match or interview); `maxTokens` is the output cap of the call. */
+export async function converse<T>(system: string, user: string, schema: object, parse: (input: unknown) => T, lang: CvLang, deadline: number, describe?: string, tag = "score", maxTokens = MAX_TOKENS): Promise<T> {
   let status = 0; // HTTP status of the Bedrock response; 0 = no response
   let finish = "none";
   try {
+    takeSend();
     const { client, modelId } = bedrock();
     const res = await client.send(
       new ConverseCommand({
         modelId,
         system: [{ text: system }],
         messages: [{ role: "user", content: [{ text: user }] }],
-        inferenceConfig: { maxTokens: MAX_TOKENS, temperature: TEMPERATURE, topP: TOP_P },
+        inferenceConfig: { maxTokens, temperature: TEMPERATURE, topP: TOP_P },
         additionalModelRequestFields: { inferenceConfig: { topK: 1 } }, // Nova: greedy decoding
         toolConfig: {
           tools: [{ toolSpec: { name: TOOL_NAME, description: describe ?? (lang === "en" ? "Delivers the evaluation of the CV." : "Entrega la evaluación de la hoja de vida."), inputSchema: { json: schema as never } } }],
@@ -291,7 +302,7 @@ export async function converse<T>(system: string, user: string, schema: object, 
     status = res.$metadata.httpStatusCode ?? 0;
     if (typeof res.stopReason === "string" && /^[a-z_]{1,30}$/.test(res.stopReason)) finish = res.stopReason;
     // Token counts are numbers only: safe to log, and the cost section of the README is measured from them.
-    console.info(`score: model_ok in=${res.usage?.inputTokens ?? 0} out=${res.usage?.outputTokens ?? 0}`);
+    console.info(`${tag}: model_ok in=${res.usage?.inputTokens ?? 0} out=${res.usage?.outputTokens ?? 0}`);
     if (finish === "max_tokens") throw unusable("length");
     const input = res.output?.message?.content?.find((b) => b.toolUse?.name === TOOL_NAME)?.toolUse?.input;
     if (input === undefined) throw unusable("empty");
@@ -299,7 +310,7 @@ export async function converse<T>(system: string, user: string, schema: object, 
   } catch (e) {
     const err = e instanceof ScoreError ? e : unusable(reasonOf(e));
     // Short codes and numbers only: never the CV, the prompt, the model's content, a credential or a header.
-    console.error(`score: model_failed reason=${err.reason} status=${status} finish=${finish}`);
+    console.error(`${tag}: model_failed reason=${err.reason} status=${status} finish=${finish}`);
     throw err;
   }
 }

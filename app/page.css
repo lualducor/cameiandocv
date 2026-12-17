@@ -195,3 +195,13 @@ h3 { font-size: 20px; font-weight: 600; line-height: 1.25; }
 .match-bar { height: 10px; border-radius: 5px; background: var(--track); overflow: hidden; }
 .match-bar span { display: block; height: 100%; background: var(--pen); }
 .match-item { display: flex; flex-direction: column; gap: var(--s1); padding: var(--s3) 0; border-top: 1px solid var(--hair); overflow-wrap: anywhere; }
+
+/* mock interview */
+.chat { list-style: none; display: flex; flex-direction: column; gap: var(--s3); padding: 0; margin: 0; }
+.chat-turn { display: flex; flex-direction: column; gap: var(--s1); padding: var(--s3) 0; border-top: 1px solid var(--hair); overflow-wrap: anywhere; }
+.chat-q { font-weight: 500; }
+.chat-a { white-space: pre-wrap; }
+.star-parts { display: flex; flex-direction: column; gap: var(--s2); margin: 0; }
+.star-parts dt { font-size: 13px; color: var(--secondary); }
+.star-parts dd { margin: 0; }
+.star-parts em { color: var(--secondary); }

@@ -164,3 +164,38 @@ test("English dates: Present is an open end, years are read from month-year line
   const all = lines("Work Experience\nSenior Engineer, Jan 2019 - Present\nEngineer, Mar 2015 - Dec 2018");
   assert.equal(codeCriteria(all.join("\n"), "en", 2026).experienceYears, 11);
 });
+
+// Terse CVs: bullets of nouns and verbs, few function words (the detector once refused them with 422).
+const TERSE_EN = `Jordan Example
+Data Analyst, Lisbon
+- Built weekly sales dashboards in Power BI, cut report time 40%
+- Led migration of 12 reports from Excel to SQL
+- Managed 3 interns, trained team on Python
+- Automated monthly invoicing checks, saved 6 hours weekly
+Education
+- BSc Statistics, Example University, 2019
+Skills: SQL, Python, Excel, Tableau. Languages: English, Portuguese`;
+const TERSE_ES = `Camila Ejemplo
+Analista de datos, Bogotá
+- Construí tableros semanales de ventas en Power BI, reduje el tiempo de reporte 40%
+- Lideré la migración de 12 reportes de Excel a SQL
+- Coordiné 3 practicantes, capacité al equipo en Python
+- Automaticé la revisión mensual de facturas, ahorré 6 horas semanales
+Educación
+- Profesional en Estadística, Universidad Ejemplo, 2019
+Habilidades: SQL, Python, Excel, Tableau. Idiomas: español, inglés`;
+const TERSE_DE = `Jonas Beispiel
+Datenanalyst, Berlin
+- Wöchentliche Vertriebsberichte in Power BI erstellt, Berichtszeit um 40 Prozent gesenkt
+- Migration von 12 Berichten von Excel nach SQL geleitet
+- Drei Praktikanten betreut, Team in Python geschult
+- Monatliche Rechnungsprüfung automatisiert, sechs Stunden pro Woche gespart
+Ausbildung
+- Bachelor Statistik, Universität Beispiel, 2019
+Kenntnisse: SQL, Python, Excel, Tableau. Sprachen: Deutsch, Englisch`;
+
+test("language detection: a terse English CV passes, a terse Spanish CV passes, a terse German one is still refused", () => {
+  assert.equal(detectLang(prepare(TERSE_EN)), "en");
+  assert.equal(detectLang(prepare(TERSE_ES)), "es");
+  assert.equal(detectLang(prepare(TERSE_DE)), null);
+});

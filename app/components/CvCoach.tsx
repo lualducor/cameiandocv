@@ -7,6 +7,7 @@ import { SAMPLES } from "../lib/samples";
 import type { ScoreResult } from "../lib/score-client";
 import { useLang } from "../lib/lang";
 import Header from "./Header";
+import InterviewPanel from "./InterviewPanel";
 import MatchPanel from "./MatchPanel";
 import Result, { verdictOf } from "./Result";
 import Start from "./Start";
@@ -103,6 +104,7 @@ export default function CvCoach() {
           {st.s === "problem" && <ProblemCard p={st.p} t={t} onSample={showSample} onRetry={() => home()} onFile={onFile} />}
           {result && <Result key={result.stored ? `sample-${lang}` : "live"} r={result.stored ? SAMPLES[lang].result : result.r} stored={result.stored} t={t} ui={lang} headingRef={heading} />}
           {result && <MatchPanel key={result.stored ? `match-sample-${lang}` : "match-live"} cv={result.stored ? SAMPLES[lang].cv : (result.cv ?? "")} t={t} ui={lang} onAnnounce={setAnnounce} />}
+          {result && <InterviewPanel key={result.stored ? "interview-sample" : "interview-live"} cv={result.stored ? SAMPLES[lang].cv : (result.cv ?? "")} t={t} ui={lang} onAnnounce={setAnnounce} />}
         </main>
         <footer className="foot">
           <span>{t.footer.left}</span>

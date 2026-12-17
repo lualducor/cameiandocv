@@ -1,5 +1,6 @@
-// Checks the oversize and rate-limit guards on SCORE_URL and on the match route next to it; never prints CV text.
-// Needs a fresh server with the default limit (RATE_LIMIT unset). With credentials this makes one scored request (3 model calls) and one match (4); without, up to 3 failing ones of each, and no model call.
+// Checks the oversize and rate-limit guards on SCORE_URL, on the match route and on the interview route next to it; never prints CV text.
+// Needs a fresh server with the default limit (RATE_LIMIT unset) and, for the interview route, INTERVIEW_SECRET set (a dummy value is enough locally).
+// With credentials this makes one scored request (3 model calls), one match (4) and up to 3 interview calls; without, up to 3 failing ones of each, and no model call.
 const url = process.env.SCORE_URL;
 if (!url) {
   console.error("Set SCORE_URL, for example http://localhost:3000/api/score");
@@ -31,4 +32,17 @@ const mStatuses = [];
 for (let i = 0; i < 5 && mStatuses.at(-1) !== 429; i++) mStatuses.push((await postMatch(cv + DELIM + posting)).status);
 console.log(`match: short=${mShort} format=${mFormat} then ${mStatuses.join(",")}`);
 const matchOk = mShort === 400 && mFormat === 400 && mStatuses.at(-1) === 429 && mStatuses[0] !== 429;
-process.exit(scoreOk && matchOk ? 0 : 1);
+
+// The interview route (INTERVIEW_URL, default: the same host with /api/interview) takes JSON and has its own limits:
+// one new interview per hour, and 3 model calls per visitor per hour, counted before each call (failed calls too), one kept free for the feedback.
+const interviewUrl = process.env.INTERVIEW_URL ?? url.replace(/\/score$/, "/interview");
+const postInterview = (body) => fetch(interviewUrl, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+const iShort = (await postInterview({ cv: "muy corto", lang: "es" })).status; // 400, no model call
+const forged = { id: "0".repeat(32), exp: Date.now() + 3_600_000, sig: "0".repeat(64), questions: ["fit", "skill", "star", "gap", "scenario"].map((type, i) => ({ n: i + 1, type, question: `Invented question ${i + 1} of the guard check?` })) };
+const iForged = (await postInterview({ cv, lang: "es", interview: forged, answers: ["a", "b", "c", "d", "e"] })).status; // 400 invalid_transcript, no model call
+const iStatuses = [];
+for (let i = 0; i < 5 && iStatuses.at(-1) !== 429; i++) iStatuses.push((await postInterview({ cv, lang: "es" })).status);
+const iLang = (await postInterview({ cv, lang: "fr" })).status; // 400: only "en" and "es", no model call
+console.log(`interview: badlang=${iLang} short=${iShort} forged=${iForged} then ${iStatuses.join(",")}`);
+const interviewOk = iLang === 400 && iShort === 400 && iForged === 400 && iStatuses.at(-1) === 429 && iStatuses[0] !== 429;
+process.exit(scoreOk && matchOk && interviewOk ? 0 : 1);
