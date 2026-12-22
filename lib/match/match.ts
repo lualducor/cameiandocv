@@ -1,5 +1,6 @@
 import { SCORE_DEADLINE_MS, VOTE_STAGGER_MS } from "../score/constants.ts";
 import type { CvLang } from "../score/lang.ts";
+import { carriesContact } from "../score/text.ts";
 import {
   MATCH_RUNS, MAX_REQUIREMENTS, MIN_QUOTE_CHARS, WEIGHT,
 } from "./constants.ts";
@@ -53,7 +54,7 @@ export function verifyRequirements(raw: Requirement[], posting: string): Require
   for (const r of raw) {
     const real = locate(posting, r.quote);
     const key = real?.toLowerCase().replace(/\s+/g, " ");
-    if (!real || seen.has(key!)) continue;
+    if (!real || seen.has(key!) || carriesContact(r.text)) continue; // `text` is shown, and a posting may carry instructions
     seen.add(key!);
     out.push(r);
     if (out.length === MAX_REQUIREMENTS) break;

@@ -6,6 +6,7 @@ import type { Qa, RawItem } from "./model.ts";
 import { newInterviewId, sign, verify } from "./sign.ts";
 import type { SignedQuestion } from "./sign.ts";
 import { locate } from "../match/match.ts";
+import { carriesContact } from "../score/text.ts";
 import type { CvLang } from "../score/lang.ts";
 import { ScoreError } from "../score/model.ts";
 import { SCORE_DEADLINE_MS } from "../score/constants.ts";
@@ -132,8 +133,9 @@ export function buildFeedback(raw: RawItem[], answers: string[], lang: CvLang): 
       ? { n, type: TYPES[n - 1], quote, strength: m.strength, improve: m.improve }
       : { n, type: TYPES[n - 1], quote: null, strength: null, improve: null, note: NOTE_NO_QUOTE[lang] };
     if (item.quote) {
-      if (NO_TEXT.test(item.strength ?? "")) item.strength = NOTE_UNASSESSED[lang];
-      if (NO_TEXT.test(item.improve ?? "")) item.improve = NOTE_UNASSESSED[lang];
+      // the model read the posting, which may be written to plant a link or a phone here
+      if (NO_TEXT.test(item.strength ?? "") || carriesContact(item.strength ?? "")) item.strength = NOTE_UNASSESSED[lang];
+      if (NO_TEXT.test(item.improve ?? "") || carriesContact(item.improve ?? "")) item.improve = NOTE_UNASSESSED[lang];
     }
     if (TYPES[n - 1] === "star") {
       const part = (s: string | null | undefined) => (s ? locate(answer, s) : null);

@@ -13,7 +13,7 @@ export type RateMap = Map<string, { start: number; count: number; failed: number
 
 // shortcut: per-instance memory, best effort; the provider's daily spend cap is the hard limit, move to a shared store if instances multiply
 // Fixed window per IP. Returns seconds to wait when refused, else 0. A request takes its slot here (so parallel requests cannot all pass); `release` gives it back when no score was delivered.
-export function hit(map: RateMap, ip: string, now: number): { allowed: boolean; retryAfter: number } {
+export function hit(map: RateMap, ip: string, now: number, max = rateLimit()): { allowed: boolean; retryAfter: number } {
   for (const [k, v] of map) {
     if (now - v.start >= RATE_WINDOW_MS) map.delete(k);
     else break; // insertion order is window-start order, so the rest are live
@@ -24,7 +24,7 @@ export function hit(map: RateMap, ip: string, now: number): { allowed: boolean; 
     entry = { start: now, count: 0, failed: 0 };
     map.set(ip, entry);
   }
-  if (entry.count < rateLimit() && entry.failed < Math.max(FAILED_MAX, rateLimit())) {
+  if (entry.count < max && entry.failed < Math.max(FAILED_MAX, max)) {
     entry.count++;
     return { allowed: true, retryAfter: 0 };
   }

@@ -6,8 +6,11 @@ import { scoreCv, ScoreError } from "../lib/score-client";
 import { SAMPLES } from "../lib/samples";
 import type { ScoreResult } from "../lib/score-client";
 import { useLang } from "../lib/lang";
+import { postingText } from "../lib/jobs-client";
+import type { Job } from "../lib/jobs-client";
 import Header from "./Header";
 import InterviewPanel from "./InterviewPanel";
+import JobsPanel from "./JobsPanel";
 import MatchPanel from "./MatchPanel";
 import Result, { verdictOf } from "./Result";
 import Start from "./Start";
@@ -25,6 +28,7 @@ export default function CvCoach() {
   const { lang, t } = useLang();
   const [st, setSt] = useState<State>({ s: "empty" });
   const [announce, setAnnounce] = useState("");
+  const [pick, setPick] = useState<{ to: "match" | "interview"; text: string } | null>(null); // a new object on each click
   const heading = useRef<HTMLHeadingElement>(null);
   const scrollTo = useRef<string | null>(null);
 
@@ -38,12 +42,14 @@ export default function CvCoach() {
 
   function showSample() {
     const r = SAMPLES[lang].result;
+    setPick(null);
     setAnnounce(t.result.announce(r.total, verdictOf(r.total, t)));
     setSt({ s: "result", r, stored: true });
     window.scrollTo(0, 0);
   }
 
   function home(target?: string) {
+    setPick(null);
     setAnnounce("");
     scrollTo.current = target ?? null;
     setSt({ s: "empty" });
@@ -56,6 +62,7 @@ export default function CvCoach() {
   }
 
   async function run(f: File) {
+    setPick(null);
     try {
       setAnnounce(t.states.announce.reading);
       setSt({ s: "reading" });
@@ -85,6 +92,7 @@ export default function CvCoach() {
 
   const busy = st.s === "reading" || st.s === "scoring";
   const result = st.s === "result" ? st : null;
+  const choose = (to: "match" | "interview", job: Job) => setPick({ to, text: postingText(job) });
   return (
     <>
       <div className="live" aria-live="polite" role="status">{announce}</div>
@@ -103,8 +111,9 @@ export default function CvCoach() {
           {busy && <Loading t={t} reading={st.s === "reading"} />}
           {st.s === "problem" && <ProblemCard p={st.p} t={t} onSample={showSample} onRetry={() => home()} onFile={onFile} />}
           {result && <Result key={result.stored ? `sample-${lang}` : "live"} r={result.stored ? SAMPLES[lang].result : result.r} stored={result.stored} t={t} ui={lang} headingRef={heading} />}
-          {result && <MatchPanel key={result.stored ? `match-sample-${lang}` : "match-live"} cv={result.stored ? SAMPLES[lang].cv : (result.cv ?? "")} t={t} ui={lang} onAnnounce={setAnnounce} />}
-          {result && <InterviewPanel key={result.stored ? "interview-sample" : "interview-live"} cv={result.stored ? SAMPLES[lang].cv : (result.cv ?? "")} t={t} ui={lang} onAnnounce={setAnnounce} />}
+          {result && <JobsPanel key={result.stored ? `jobs-sample-${lang}` : "jobs-live"} cv={result.stored ? SAMPLES[lang].cv : (result.cv ?? "")} stored={result.stored} t={t} ui={lang} onPick={choose} />}
+          {result && <MatchPanel key={result.stored ? `match-sample-${lang}` : "match-live"} pick={pick?.to === "match" ? pick : null} cv={result.stored ? SAMPLES[lang].cv : (result.cv ?? "")} t={t} ui={lang} onAnnounce={setAnnounce} />}
+          {result && <InterviewPanel key={result.stored ? "interview-sample" : "interview-live"} pick={pick?.to === "interview" ? pick : null} cv={result.stored ? SAMPLES[lang].cv : (result.cv ?? "")} t={t} ui={lang} onAnnounce={setAnnounce} />}
         </main>
         <footer className="foot">
           <span>{t.footer.left}</span>

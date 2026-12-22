@@ -2,6 +2,9 @@ import { test, expect, type Page } from "@playwright/test";
 import { MATCH_DELIMITER } from "../lib/match/constants";
 import { SAMPLE_MATCH_EN } from "../app/lib/sample-match";
 
+// a result page searches jobs by itself; no test here is about that
+test.beforeEach(({ page }) => page.route("**/api/jobs", (r) => r.fulfill({ status: 503, json: { error: "x", code: "no_snapshot" } })));
+
 // No model key on this machine: every test answers /api/match itself.
 async function mock(page: Page, fulfill: Parameters<Page["route"]>[1] = (r) => r.fulfill({ json: SAMPLE_MATCH_EN })) {
   const bodies: (string | null)[] = [];

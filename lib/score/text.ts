@@ -56,6 +56,9 @@ function isOtherNumber(run: string, before: string, after: string): boolean {
   return groups.some((g) => /^(?:19|20)\d\d$/.test(g)) && groups.every((g) => g.length <= 2 || /^(?:19|20)\d\d$/.test(g));
 }
 
+/** A link, an e-mail or a phone. For lines the model built from a posting, which may be written to steer it. */
+export const carriesContact = (line: string): boolean => redact(line) !== line || /https?:|www\./i.test(line);
+
 /** The one text every code criterion and the model read. */
 export function prepare(text: string): string {
   return redact(clean(normalise(text)));

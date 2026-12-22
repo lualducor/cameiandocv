@@ -75,7 +75,7 @@ function Feedback({ items, qs, answers, t, lang, headingRef }: { items: Feedback
   );
 }
 
-export default function InterviewPanel({ cv, t, ui, onAnnounce }: { cv: string; t: Dict; ui: Lang; onAnnounce: (s: string) => void }) {
+export default function InterviewPanel({ cv, t, ui, onAnnounce, pick }: { cv: string; t: Dict; ui: Lang; onAnnounce: (s: string) => void; pick?: { text: string } | null }) {
   const i = t.interview;
   const [phase, setPhase] = useState<Phase>("form");
   const [posting, setPosting] = useState("");
@@ -88,6 +88,7 @@ export default function InterviewPanel({ cv, t, ui, onAnnounce }: { cv: string; 
   // The interview keeps the language it started in: a later change of the site language changes the page chrome only.
   const [startLang, setStartLang] = useState<Lang>(ui);
   const [startCv, setStartCv] = useState(cv); // the signature covers the CV: call 2 sends the same text as call 1, whatever the site language does to the stored sample
+  const [startPosting, setStartPosting] = useState(""); // and the posting: a job card may change the box during an interview
   const box = useRef<HTMLTextAreaElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
 
@@ -115,6 +116,22 @@ export default function InterviewPanel({ cv, t, ui, onAnnounce }: { cv: string; 
     onAnnounce(i.announceDone);
   }
 
+  const title = useRef<HTMLHeadingElement>(null);
+  // a job card fills the box of the next interview; a running one, and real feedback, stay on screen
+  const [taken, setTaken] = useState(pick);
+  if (pick !== taken) {
+    setTaken(pick);
+    if (pick) {
+      setPosting(pick.text);
+      if (phase === "done" && stored) reset();
+    }
+  }
+  const focused = useRef(pick);
+  useEffect(() => {
+    if (pick && pick !== focused.current) title.current?.focus();
+    focused.current = pick;
+  }, [pick]);
+
   async function start() {
     setProblem(null);
     onAnnounce(i.announceWorking);
@@ -122,6 +139,7 @@ export default function InterviewPanel({ cv, t, ui, onAnnounce }: { cv: string; 
     try {
       setStartLang(ui);
       setStartCv(cv);
+      setStartPosting(posting);
       setIv(await startInterview(cv, posting, ui));
       setAnswers([]);
       setDraft("");
@@ -143,7 +161,7 @@ export default function InterviewPanel({ cv, t, ui, onAnnounce }: { cv: string; 
     onAnnounce(i.announceReading);
     setPhase("reading");
     try {
-      setItems(await getFeedback(startCv, posting, startLang, iv, all));
+      setItems(await getFeedback(startCv, startPosting, startLang, iv, all));
       onAnnounce(i.announceDone);
       setPhase("done");
     } catch (e) {
@@ -159,7 +177,7 @@ export default function InterviewPanel({ cv, t, ui, onAnnounce }: { cv: string; 
   const transcript = phase === "form" || phase === "starting" ? [] : qs.slice(0, phase === "asking" ? answers.length : TOTAL);
   return (
     <section className="match" aria-labelledby="int-title">
-      <h2 id="int-title">{i.title}</h2>
+      <h2 id="int-title" ref={title} tabIndex={-1}>{i.title}</h2>
       <p className="sec">{i.lead}</p>
       {phase === "form" && (
         <form onSubmit={(e) => { e.preventDefault(); start(); }} className="match-form">

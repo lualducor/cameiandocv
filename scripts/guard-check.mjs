@@ -1,4 +1,4 @@
-// Checks the oversize and rate-limit guards on SCORE_URL, on the match route and on the interview route next to it; never prints CV text.
+// Checks the oversize and rate-limit guards on SCORE_URL, on the match route, the interview route and the jobs route next to it; never prints CV text.
 // Needs a fresh server with the default limit (RATE_LIMIT unset) and, for the interview route, INTERVIEW_SECRET set (a dummy value is enough locally).
 // With credentials this makes one scored request (3 model calls), one match (4) and up to 3 interview calls; without, up to 3 failing ones of each, and no model call.
 const url = process.env.SCORE_URL;
@@ -28,10 +28,11 @@ const postMatch = (body) => fetch(matchUrl, { method: "POST", headers: { "Conten
 const posting = "Buscamos una persona para el equipo comercial, con experiencia en SQL y en Excel, y con buena comunicación con los equipos de la empresa. ".repeat(3);
 const mShort = (await postMatch(cv + DELIM + "muy corto")).status; // 400, gives the slot back
 const mFormat = (await postMatch(cv)).status; // no delimiter: 400, gives the slot back
+const mForged = (await postMatch(cv + DELIM + "job:0000000000000000")).status; // a posting id is not a posting: 400, no model call
 const mStatuses = [];
 for (let i = 0; i < 5 && mStatuses.at(-1) !== 429; i++) mStatuses.push((await postMatch(cv + DELIM + posting)).status);
-console.log(`match: short=${mShort} format=${mFormat} then ${mStatuses.join(",")}`);
-const matchOk = mShort === 400 && mFormat === 400 && mStatuses.at(-1) === 429 && mStatuses[0] !== 429;
+console.log(`match: short=${mShort} format=${mFormat} forged=${mForged} then ${mStatuses.join(",")}`);
+const matchOk = mShort === 400 && mFormat === 400 && mForged === 400 && mStatuses.at(-1) === 429 && mStatuses[0] !== 429;
 
 // The interview route (INTERVIEW_URL, default: the same host with /api/interview) takes JSON and has its own limits:
 // one new interview per hour, and 3 model calls per visitor per hour, counted before each call (failed calls too), one kept free for the feedback.
@@ -45,4 +46,13 @@ for (let i = 0; i < 5 && iStatuses.at(-1) !== 429; i++) iStatuses.push((await po
 const iLang = (await postInterview({ cv, lang: "fr" })).status; // 400: only "en" and "es", no model call
 console.log(`interview: badlang=${iLang} short=${iShort} forged=${iForged} then ${iStatuses.join(",")}`);
 const interviewOk = iLang === 400 && iShort === 400 && iForged === 400 && iStatuses.at(-1) === 429 && iStatuses[0] !== 429;
-process.exit(scoreOk && matchOk && interviewOk ? 0 : 1);
+
+// The jobs route (JOBS_URL, default: the same host with /api/jobs) calls no model; 10 requests per hour, refused ones included.
+const jobsUrl = process.env.JOBS_URL ?? url.replace(/\/score$/, "/jobs");
+const postJobs = (body) => fetch(jobsUrl, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+const jForged = (await postJobs({ cv, id: "job:../../etc/passwd" })).status; // unknown key: 400
+const jStatuses = [];
+for (let i = 0; i < 12 && jStatuses.at(-1) !== 429; i++) jStatuses.push((await postJobs({ cv })).status);
+console.log(`jobs: forged=${jForged} then ${jStatuses.join(",")}`);
+const jobsOk = jForged === 400 && jStatuses.length === 10 && jStatuses.at(-1) === 429;
+process.exit(scoreOk && matchOk && interviewOk && jobsOk ? 0 : 1);

@@ -12,6 +12,7 @@ import { matchCv } from "../../../lib/match/match.ts";
 import { extractRequirements, findInCv, matchWorstCase } from "../../../lib/match/model.ts";
 
 const ERROR_RATE = { es: "Solo puedes hacer un match por hora. Vuelve en una hora.", en: "You can run one match per hour. Come back in an hour." };
+const MATCHES_PER_HOUR: number | undefined = undefined; // undefined: the default of `hit`, one. Raising it is the owner's order, and the "once per hour" texts change with it.
 const matches: RateMap = new Map(); // its own map: a match never uses the visitor's score of the hour, and the other way round
 
 const bodyLang = (cv: string): "es" | "en" => detectLang(prepare(cv.slice(0, 5000))) ?? "en";
@@ -46,7 +47,7 @@ async function answer(request: Request, state: { paid: boolean }): Promise<Respo
 }
 
 async function match(request: Request, ip: string): Promise<Response> {
-  const rate = hit(matches, ip, Date.now()); // takes the slot first, so parallel requests cannot all pass
+  const rate = hit(matches, ip, Date.now(), MATCHES_PER_HOUR); // takes the slot first, so parallel requests cannot all pass
   if (!rate.allowed) {
     const lang = bodyLang((await readCapped(request))?.split(MATCH_DELIMITER)[0] ?? ""); // the language of the CV, when the body says it
     return Response.json({ error: ERROR_RATE[lang], retryAfter: rate.retryAfter }, { status: 429, headers: { "Retry-After": String(rate.retryAfter), "Content-Language": lang } });

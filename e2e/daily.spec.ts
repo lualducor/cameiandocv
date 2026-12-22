@@ -1,6 +1,9 @@
 import { test, expect } from "@playwright/test";
 import path from "node:path";
 
+// a result page searches jobs by itself; no test here is about that
+test.beforeEach(({ page }) => page.route("**/api/jobs", (r) => r.fulfill({ status: 503, json: { error: "x", code: "no_snapshot" } })));
+
 const fixture = (n: string) => path.join(__dirname, "fixtures", n);
 
 // No model key on this machine: every test answers /api/score itself.

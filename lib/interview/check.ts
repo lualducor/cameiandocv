@@ -2,6 +2,7 @@ import { MAX_QUESTION_CHARS, MIN_QUESTION_CHARS } from "./constants.ts";
 import type { QuestionType } from "./constants.ts";
 import { countLang } from "../score/lang.ts";
 import type { CvLang } from "../score/lang.ts";
+import { carriesContact } from "../score/text.ts";
 
 // A question that asks for a story of the past. Only the STAR question may.
 const PAST_EN = /\b(tell (me|us) about a (time|situation|moment)|describe a (time|situation|moment|experience)|give (me|us) an example|walk me through a (time|situation)|think of a time|recall a time|share an experience|a time (when|that|you)|when have you|have you ever|in the past|last time you)\b/i;
@@ -17,6 +18,7 @@ export function checkQuestion(q: unknown, type: QuestionType, lang: CvLang): str
   if (typeof q !== "string") return "shape";
   const t = q.trim();
   if (t.length < MIN_QUESTION_CHARS || t.length > MAX_QUESTION_CHARS) return "length";
+  if (carriesContact(t)) return "contact";
   const c = countLang(t.replace(QUOTED, " ")); // a quoted CV or posting term in the other language does not count
   const other = lang === "es" ? c.en : c.es, own = lang === "es" ? c.es : c.en;
   if (other >= 3 && other >= 2 * own) return "language";

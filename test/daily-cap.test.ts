@@ -273,14 +273,14 @@ test("converse refunds from res.usage; no usage or a failed call keeps the full 
   } finally { back(); resetDaily(); }
 });
 
-test("60 parallel calls with refunds interleaved never pass the budget", async () => {
+test("90 parallel calls with refunds interleaved never pass the budget", async () => {
   const back = quiet();
   try {
-    const n = 60, sys = "s".repeat(60_000); // about 17 fit by worst case, more once refunds come back
+    const n = 90, sys = "s".repeat(60_000); // about 35 fit by worst case, more once refunds come back, never all 90: each real cost is at least 6,000
     const each = callCost(sys, "u", {}, "Delivers the evaluation of the CV.", 3000);
     const real: number[] = [];
     const res = await withBedrock(async () => {
-      const usage = { inputTokens: 100, outputTokens: Math.floor(Math.random() * 3_000) };
+      const usage = { inputTokens: 20_000, outputTokens: Math.floor(Math.random() * 3_000) };
       real.push(actualCost(usage.inputTokens, usage.outputTokens));
       await new Promise((r) => setTimeout(r, Math.random() * 5));
       return { ...toolReply({ ok: 1 }), usage };

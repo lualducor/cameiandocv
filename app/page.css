@@ -190,6 +190,12 @@ h3 { font-size: 20px; font-weight: 600; line-height: 1.25; }
 .match-form { display: flex; flex-direction: column; gap: var(--s2); }
 .match-form label { font-weight: 500; }
 .match-form textarea { width: 100%; min-height: 160px; padding: var(--s3); border: 1px solid var(--hair); border-radius: 10px; background: var(--card); color: var(--ink); font: inherit; resize: vertical; }
+.match-form input { width: 100%; padding: var(--s3); border: 1px solid var(--hair); border-radius: 10px; background: var(--card); color: var(--ink); font: inherit; }
+.match > h2:focus { outline: none; }
+.match > h2:focus-visible { outline: 2px solid var(--pen); outline-offset: 4px; }
+.jobs { display: flex; flex-direction: column; gap: var(--s3); list-style: none; padding: 0; overflow-wrap: anywhere; }
+.jobs h3 { font-size: 18px; font-weight: 500; }
+.jobs .actions { align-items: center; }
 .match-result h3:focus { outline: none; }
 .match-result h3:focus-visible { outline: 2px solid var(--pen); outline-offset: 4px; }
 .match-bar { height: 10px; border-radius: 5px; background: var(--track); overflow: hidden; }

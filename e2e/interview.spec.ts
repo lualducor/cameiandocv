@@ -1,6 +1,9 @@
 import { test, expect, type Page } from "@playwright/test";
 import { INTERVIEW_SAMPLES } from "../app/lib/sample-interview";
 
+// a result page searches jobs by itself; no test here is about that
+test.beforeEach(({ page }) => page.route("**/api/jobs", (r) => r.fulfill({ status: 503, json: { error: "x", code: "no_snapshot" } })));
+
 // No model key on this machine: every test answers /api/interview itself.
 type Body = { cv: string; lang?: string; posting?: string; interview?: { questions: unknown[] }; answers?: string[] };
 async function mock(page: Page, fulfill: (n: number, body: Body, route: Parameters<Parameters<Page["route"]>[1]>[0]) => Promise<void>) {

@@ -23,7 +23,13 @@ result <---------------------------------- JSON: total + criteria + fixes
 - On the server: one POST of plain text (`text/plain`) to `/api/score`. The route runs the code criteria, calls the model, and returns the result.
 - The sample button shows a stored result of this app for the sample CV (`app/lib/sample-result.ts`); it makes no request. There are two stored examples, one per language (an invented Spanish CV and an invented English one), and the one shown follows the interface language. Only uploads call the route.
 - Language of the CV: the route decides it by code, with no model call (`lib/score/lang.ts`): it counts common function words of Spanish and of English in the cleaned text. The language needs at least 12 function words and at least 3 times the count of the other language; Portuguese markers veto Spanish. A text that is too short, mixed or in another language gets `422` and the page shows "We score CVs written in Spanish or English". The result carries `lang` (`es` or `en`); the summaries and fixes are written in that language, whatever the interface language is, and the page says so when the two differ. The rubric (seven criteria, same points) is the same in both languages; what changes is the wording (model prompt, level descriptions, expected section names, stock-phrase list, spelling pass, the texts the code writes). English wording of the rubric is in `lib/score/rubric.ts` (`criterionText`); a photo cannot be seen in extracted text, so it is not checked.
-- The page is static. Only the three routes `/api/score`, `/api/match` and `/api/interview` run on the server.
+- The page is static. Only the four routes `/api/score`, `/api/match`, `/api/interview` and `/api/jobs` run on the server.
+
+## Jobs that fit the CV
+
+After the score, the page lists up to 5 job postings that fit the CV, from a snapshot of employers' own sites (`data/snapshot.json`). Each card links to the employer's page and fills the posting box of the match or of the interview. No model call: `POST /api/jobs` takes JSON `{cv, role?}`, masks emails and phones, reads the role, skills and city from the CV by code (`lib/jobs/query.ts`) and ranks the postings (`lib/jobs/rank.ts`: a role must match the job title, then BM25). If the CV names no role that the list knows, the page asks for one instead of ranking. Limit: 10 requests per visitor per hour, refused ones included. The sample CV makes no request until asked, and has stored invented postings.
+
+The snapshot is not in this repository. It is deployed with the app (`.gitignore` ignores `/data/*`, `.amplifyignore` re-includes `data/snapshot.json`). Without it the route answers `503` and the rest of the page works as before. Known limit: a hostile posting can still carry persuasive prose into a match or an interview question; lines with a link, an email or a phone are dropped.
 
 ## Match a job posting
 
@@ -108,7 +114,7 @@ The model needs no secret. The interview needs one: `INTERVIEW_SECRET`, at least
 aws amplifygen3 integration connect bedrock
 ```
 
-The page is static. Only the three routes (score, match, interview) use compute.
+The page is static. Only the four routes (score, match, interview, jobs) use compute.
 
 ## Built with the AWS Agent Toolkit
 
@@ -147,7 +153,8 @@ Score stability, final tree (2026-12-16, Nova 2 Lite). Two full runs in a row of
 ## Repo layout
 
 ```
-app/        Next.js page and the /api/score, /api/match and /api/interview routes
+app/        Next.js page and the /api/score, /api/match, /api/interview and /api/jobs routes
+lib/jobs/   job snapshot, CV reading and ranking (no model call)
 lib/score/  scoring module: constants, model call, code criteria, rate limit
 lib/match/  job posting match: requirements, verification, percentage
 lib/interview/  mock interview: questions, signature, call budget, feedback

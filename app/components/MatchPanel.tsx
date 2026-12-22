@@ -66,11 +66,26 @@ function Card({ r, stored, t, ui, headingRef }: { r: MatchResult; stored?: boole
   );
 }
 
-export default function MatchPanel({ cv, t, ui, onAnnounce }: { cv: string; t: Dict; ui: Lang; onAnnounce: (s: string) => void }) {
+export default function MatchPanel({ cv, t, ui, onAnnounce, pick }: { cv: string; t: Dict; ui: Lang; onAnnounce: (s: string) => void; pick?: { text: string } | null }) {
   const [st, setSt] = useState<State>({ s: "form" });
   const [posting, setPosting] = useState("");
   const heading = useRef<HTMLHeadingElement>(null);
   const m = t.match;
+  const title = useRef<HTMLHeadingElement>(null);
+  // a job card fills the box and drops the earlier result, which belongs to another posting; ignored while a match runs
+  const [taken, setTaken] = useState(pick);
+  if (pick !== taken) {
+    setTaken(pick);
+    if (pick && st.s !== "working") {
+      setPosting(pick.text);
+      setSt({ s: "form" });
+    }
+  }
+  const focused = useRef(pick);
+  useEffect(() => {
+    if (pick && pick !== focused.current) title.current?.focus();
+    focused.current = pick;
+  }, [pick]);
 
   useEffect(() => {
     if (st.s === "result") heading.current?.focus();
@@ -102,7 +117,7 @@ export default function MatchPanel({ cv, t, ui, onAnnounce }: { cv: string; t: D
   const busy = st.s === "working";
   return (
     <section className="match" aria-labelledby="match-title">
-      <h2 id="match-title">{m.title}</h2>
+      <h2 id="match-title" ref={title} tabIndex={-1}>{m.title}</h2>
       <p className="sec">{m.lead}</p>
       <form onSubmit={(e) => { e.preventDefault(); run(); }} className="match-form">
         <label htmlFor="posting">{m.label}</label>

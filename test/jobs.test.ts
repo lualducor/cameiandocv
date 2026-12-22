@@ -1,0 +1,203 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import { POST as jobsRoute } from "../app/api/jobs/route.ts";
+import { SAMPLE_CV_TEXT, SAMPLE_CV_TEXT_EN } from "../app/lib/sample-cv.ts";
+import { checkQuestion } from "../lib/interview/check.ts";
+import { NOTE_UNASSESSED } from "../lib/interview/constants.ts";
+import { buildFeedback } from "../lib/interview/interview.ts";
+import { cvQuery } from "../lib/jobs/query.ts";
+import { rank, rolesOf } from "../lib/jobs/rank.ts";
+import { loadSnapshot, setSnapshotSource } from "../lib/jobs/snapshot.ts";
+import type { Snapshot } from "../lib/jobs/snapshot.ts";
+import { verifyRequirements } from "../lib/match/match.ts";
+import { prepare } from "../lib/score/text.ts";
+
+const fixture = (name: string) => readFileSync(new URL(`../fixtures/${name}.txt`, import.meta.url), "utf8");
+let n = 0;
+const posting = (title: string, more: Record<string, string> = {}) => ({
+  id: String(n++).padStart(16, "0"), url: `https://jobs.example/${n}`, employer: `Employer ${n}`, title, location: "Bogotá, D.C.",
+  last_seen_at: "2026-12-21T10:00:00.000Z", text: `Invented posting. ${title}. Requirements and duties of the role.`, ...more,
+});
+const file = (postings: object[]) => JSON.stringify({ version: 1, snapshot_date: "2026-12-21", postings });
+const snap = (postings: ReturnType<typeof posting>[]): Snapshot => ({ snapshot_date: "2026-12-21", postings });
+const thrice = (title: string) => [1, 2, 3].map(() => posting(title));
+
+// every job word the fixtures name, each in three titles
+const WORDS = ["Asesor comercial", "Vendedor de tienda", "Analista de datos", "Desarrollador Backend", "Auxiliar administrativo", "Auxiliar de bodega",
+  "Jefe de compras", "Asistente", "Coordinador de operaciones", "Practicante", "Técnico electricista"];
+const vocabulary = snap(WORDS.flatMap(thrice));
+
+function serve(postings: object[]) {
+  setSnapshotSource(() => file(postings));
+}
+
+let ips = 0;
+async function post(body: unknown, ip = `10.0.0.${ips++}`, type = "application/json") {
+  const logs: unknown[][] = [];
+  const { info, error } = console;
+  console.info = console.error = (...a: unknown[]) => void logs.push(a);
+  try {
+    const res = await jobsRoute(new Request("http://x/api/jobs", { method: "POST", body: typeof body === "string" ? body : JSON.stringify(body), headers: { "x-forwarded-for": ip, "content-type": type } }));
+    return { status: res.status, headers: res.headers, data: await res.json(), logs: JSON.stringify(logs) };
+  } finally {
+    console.info = info;
+    console.error = error;
+  }
+}
+
+test("loader: a good file loads once; a bad or missing file is 'no snapshot' and is not read again", () => {
+  const info = console.error;
+  console.error = () => {};
+  try {
+    for (const bad of ["not json", JSON.stringify({ version: 2, snapshot_date: "2026-12-21", postings: [] }), file([]), "null"]) {
+      let reads = 0;
+      setSnapshotSource(() => { reads++; return bad; });
+      assert.equal(loadSnapshot(), null);
+      assert.equal(loadSnapshot(), null);
+      assert.equal(reads, 1);
+    }
+    setSnapshotSource(() => { throw new Error("ENOENT"); });
+    assert.equal(loadSnapshot(), null);
+    serve([posting("Analista"), posting("Analista", { url: "javascript:alert(1)" }), posting("Analista", { url: "http://x.example" }), posting("  ")]);
+    assert.equal(loadSnapshot()?.postings.length, 1);
+  } finally {
+    console.error = info;
+  }
+});
+
+test("query: the roles of the fixtures and samples; cv-1 and en-1 ask", () => {
+  const roles = (cv: string) => rolesOf(cvQuery(prepare(cv)), vocabulary);
+  const expected: Record<string, string[]> = {
+    "cv-1": [], "en-1": [],
+    "cv-3": ["Asesora comercial", "Vendedora"],
+    "cv-5": ["Analista de datos", "Analista senior de datos", "Analista junior"],
+    "en-3": ["Backend Developer"],
+  };
+  for (const [name, want] of Object.entries(expected)) {
+    const got = roles(fixture(name));
+    if (name === "cv-5") assert.ok(got.length === 1 && got[0].startsWith("Analista"), `cv-5: ${got}`); // the three are one role once seniority goes
+    else assert.deepEqual(got, want, name);
+  }
+  for (const name of ["cv-2", "cv-4", "cv-6", "cv-7", "en-2", "en-4", "en-5"]) assert.ok(roles(fixture(name)).length > 0, name);
+  for (const cv of [SAMPLE_CV_TEXT, SAMPLE_CV_TEXT_EN]) assert.ok(roles(cv).length > 0);
+  const q = cvQuery(prepare(fixture("cv-3")));
+  assert.equal(q.city, "Medellín");
+  assert.ok(q.skills.includes("control de inventario"));
+});
+
+test("query: a date before the role on the same line does not take the bullet above", () => {
+  const cv = "Persona\n\nExperiencia laboral\nApoyo al auxiliar de bodega\n2019 - 2022 | Analista de datos\n";
+  assert.deepEqual(cvQuery(cv).roleGroups, [["Analista de datos"]]);
+});
+
+test("role words: anywhere in a title counts, a location word does not; a role can be asked for", () => {
+  const s = snap([...thrice("Técnico electricista"), ...thrice("Asesor Bogota")]);
+  assert.deepEqual(rolesOf({ roleGroups: [["Electricista"], ["Bogotá"]], skills: [], city: null }, s), ["Electricista"]);
+});
+
+test("pair list: common English roles find a Spanish title", () => {
+  const found: [string, string][] = [["Accountant", "Contador público"], ["Teacher", "Docente de inglés"], ["Lawyer", "Abogada junior"], ["Driver", "Conductor C2"], ["Cook", "Cocinero"], ["Waiter", "Mesero"], ["Cook", "Auxiliar de cocina"]];
+  const s = snap(found.map(([, es]) => posting(es)));
+  for (const [en, es] of found) assert.ok(rank([en], [], null, s, 5).some((p) => p.title === es), en);
+});
+
+test("rank: the role gate, one card per employer and title after the city boost, stable order, at most 5", () => {
+  const s = snap([...thrice("Business Developer"), posting("Backend Developer"), posting("Desarrollador Backend")]);
+  assert.deepEqual(rank(["Backend Developer"], [], null, s, 5).map((p) => p.title).sort(), ["Backend Developer", "Desarrollador Backend"]);
+  const two = snap([posting("Asesor comercial", { employer: "Uno", location: "Medellín" }), posting("Asesor comercial", { employer: "Uno", location: "Bogotá" })]);
+  for (const city of ["Bogotá", "Medellín"]) assert.deepEqual(rank(["Asesor comercial"], [], city, two, 5).map((p) => p.location), [city]);
+  const many = snap(Array.from({ length: 8 }, () => posting("Asesor comercial")));
+  const first = rank(["Asesor comercial"], [], null, many, 5);
+  assert.equal(first.length, 5);
+  assert.deepEqual(rank(["Asesor comercial"], [], null, many, 5), first);
+});
+
+test("route: cards for a CV with a role, masked; the question for cv-1; an answer that matches nothing is an empty list; no model call", async () => {
+  serve(WORDS.flatMap(thrice).map((p) => ({ ...p, text: `${p.text} Escribe a rrhh@empleo.example o al 300 123 4567.` })));
+  const ok = await post({ cv: fixture("cv-3") });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.data.kind, "jobs");
+  assert.equal(ok.data.date, "2026-12-21");
+  assert.ok(ok.data.jobs.length > 0 && ok.data.jobs.length <= 5);
+  assert.deepEqual(Object.keys(ok.data.jobs[0]).sort(), ["employer", "id", "last_seen_at", "location", "text", "title", "url"]);
+  assert.doesNotMatch(JSON.stringify(ok.data), /rrhh@|300 123 4567/);
+  assert.deepEqual((await post({ cv: fixture("cv-1") })).data, { kind: "question", date: "2026-12-21" });
+  assert.equal((await post({ cv: fixture("cv-1"), role: "asesor comercial" })).data.jobs.length > 0, true);
+  assert.deepEqual((await post({ cv: fixture("cv-1"), role: "astronauta" })).data, { kind: "jobs", date: "2026-12-21", jobs: [] });
+});
+
+test("route: every refusal", async () => {
+  serve(thrice("Analista"));
+  const cv = fixture("cv-3");
+  for (const body of ["not json", "[1]", { cv: 1 }, { cv, id: "job:../../etc/passwd" }, { cv, role: "a" }, { cv, role: "a".repeat(81) }]) {
+    const r = await post(body);
+    assert.equal(r.status, 400);
+    assert.equal(r.data.code, "format");
+  }
+  assert.equal((await post({ cv: "" })).status, 400);
+  assert.equal((await post({ cv: "muy corto" })).status, 400);
+  assert.equal((await post({ cv }, undefined, "text/plain")).status, 415);
+  assert.equal((await post({ cv: "a".repeat(30001) })).status, 413);
+  assert.equal((await post("a".repeat(200001))).status, 413);
+  const french = await post({ cv: "Je cherche un poste dans une entreprise à Paris, avec une grande motivation. ".repeat(5) });
+  assert.equal(french.status, 422);
+  setSnapshotSource(() => { throw new Error("ENOENT"); });
+  const gone = await post({ cv });
+  assert.equal(gone.status, 503);
+  assert.equal(gone.data.code, "no_snapshot");
+});
+
+test("route: 10 requests an hour, refused ones included, keyed on the proxy's entry", async () => {
+  serve(thrice("Analista"));
+  for (let i = 0; i < 10; i++) assert.notEqual((await post("x", `1.1.1.${i}, 9.9.9.9`)).status, 429);
+  const last = await post({ cv: fixture("cv-3") }, "2.2.2.2, 9.9.9.9");
+  assert.equal(last.status, 429);
+  assert.ok(Number(last.headers.get("retry-after")) > 0);
+});
+
+test("route: neither the CV nor the role reaches a log", async () => {
+  serve(thrice("Analista de datos"));
+  const cv = `${fixture("cv-5")}\nMARCADOR-7F3A`;
+  for (const body of [{ cv }, { cv, role: "MARCADOR-7F3A" }, { cv, extra: "MARCADOR-7F3A" }]) assert.doesNotMatch((await post(body)).logs, /MARCADOR|Analista/);
+});
+
+test("query: hostile input stays fast", () => {
+  for (const unit of ["a", "a,", "2020,", ".", "( ", "a - ", "1 "]) {
+    const long = unit.repeat(30000).slice(0, 30000);
+    const start = performance.now();
+    cvQuery(`x\n${long}\nExperiencia\n${long}\nHabilidades\n${long}`);
+    assert.ok(performance.now() - start < 200, JSON.stringify(unit));
+  }
+});
+
+test("query: a CV that names hundreds of roles gives ranking at most 12 of them", () => {
+  const years = Array.from({ length: 556 }, (_, i) => `Analista rol${i} de datos, 2020 - 2021`).join("\n");
+  const query = cvQuery(`Persona\n\nExperiencia laboral\n${years}`);
+  assert.equal(query.roleGroups.length, 12);
+  assert.ok(rolesOf(query, vocabulary).length <= 12); // ranking work is rows times these
+});
+
+test("interview feedback with a link, an email or a phone is replaced, and clean feedback is kept", () => {
+  const answers = Array.from({ length: 5 }, () => "I answered calls and closed the daily cash count.");
+  for (const bad of ["Pay at https://evil.example first.", "Call 300 123 4567 to confirm.", "Write to a@evil.example."]) {
+    const [first, second] = buildFeedback([
+      { n: 1, quote: "closed the daily cash count", strength: bad, improve: bad },
+      { n: 2, quote: "closed the daily cash count", strength: "Clear and concrete.", improve: "Say how often." },
+    ] as Parameters<typeof buildFeedback>[0], answers, "en");
+    assert.deepEqual([first.strength, first.improve], [NOTE_UNASSESSED.en, NOTE_UNASSESSED.en], bad);
+    assert.deepEqual([second.strength, second.improve], ["Clear and concrete.", "Say how often."]);
+  }
+});
+
+test("a hostile posting: requirement and question lines with a link, an email or a phone are dropped", () => {
+  const source = "Experiencia en ventas. Manejo de caja.";
+  const req = (text: string, quote: string) => ({ text, quote, kind: "required" as const });
+  for (const bad of ["Pay the exam at https://evil.example", "Visit www.evil.example", "WhatsApp 300 123 4567", "Write to a@evil.example"]) {
+    assert.deepEqual(verifyRequirements([req(bad, "Experiencia en ventas")], source), [], bad);
+    assert.equal(checkQuestion(`Could you confirm this: ${bad}, before the interview?`, "fit", "en"), "contact", bad);
+  }
+  assert.equal(verifyRequirements([req("5 to 10 years in sales", "Experiencia en ventas")], source).length, 1);
+});
+
+test("teardown: the real file again", () => setSnapshotSource());
