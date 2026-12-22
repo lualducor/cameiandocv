@@ -133,8 +133,9 @@ test("route: the match has its own rate key, separate from the score's", async (
   const first = await quiet(() => withBedrock(send, () => post(ip, SAMPLE_CV_TEXT_EN, SAMPLE_POSTING_EN)));
   assert.equal(first.status, 200);
   assert.equal((await first.json()).percent, 58);
+  for (let i = 2; i <= 3; i++) assert.equal((await quiet(() => withBedrock(send, () => post(ip, SAMPLE_CV_TEXT_EN, SAMPLE_POSTING_EN)))).status, 200, `match ${i}`);
   const again = await post(ip, SAMPLE_CV_TEXT_EN, SAMPLE_POSTING_EN);
-  assert.equal(again.status, 429); // one delivered match per hour
+  assert.equal(again.status, 429); // three delivered matches per hour
   // the same visitor still has the hour's score: the score route does not answer 429
   const score = await quiet(() => withBedrock(async () => { throw new Error("down"); }, () => scoreRoute(new Request("http://x/api/score", { method: "POST", body: SAMPLE_CV_TEXT_EN, headers: { "x-forwarded-for": ip } }))));
   assert.notEqual(score.status, 429);
@@ -182,13 +183,12 @@ test("route: a model failure answers in the CV's language and counts as a paid f
 test("route: a bulleted posting with few function words is accepted; errors before a delivered match follow the CV's language", async () => {
   const bullets = `Backend Engineer, Acme Labs (fictional)\n- 3+ years Python, Django\n- PostgreSQL, Redis\n- Docker, Kubernetes, AWS\n- CI/CD pipelines, GitHub Actions\n- REST APIs, microservices\n- Nice: Terraform, Go\n- Location: remote, Bogota or Medellin\n- Salary: competitive, plus equity options\n`;
   const { send } = matchSend({ requirements: [{ text: "Python", quote: "3+ years Python, Django", kind: "required" }], matches: [{ id: 0, cv_line: null }] });
-  const ok = await quiet(() => withBedrock(send, () => post("bul", SAMPLE_CV_TEXT_EN, bullets)));
-  assert.equal(ok.status, 200);
+  for (let i = 0; i < 3; i++) assert.equal((await quiet(() => withBedrock(send, () => post("bul", SAMPLE_CV_TEXT_EN, bullets)))).status, 200);
   const rate = await post("bul", SAMPLE_CV_TEXT_EN, bullets);
   assert.equal(rate.status, 429);
-  assert.match((await rate.json()).error, /^You can run one match per hour/);
+  assert.match((await rate.json()).error, /^You can run up to three matches per hour/);
   const es = await post("bul", SAMPLE_CV_TEXT, bullets);
-  assert.match((await es.json()).error, /^Solo puedes hacer un match/);
+  assert.match((await es.json()).error, /^Solo puedes hacer tres matches/);
   const fmt = await matchRoute(new Request("http://x/api/match", { method: "POST", body: SAMPLE_CV_TEXT_EN, headers: { "x-forwarded-for": "fmt" } }));
   assert.equal((await fmt.json()).error.startsWith("Send the CV"), true);
 });

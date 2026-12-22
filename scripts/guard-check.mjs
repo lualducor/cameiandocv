@@ -1,6 +1,6 @@
 // Checks the oversize and rate-limit guards on SCORE_URL, on the match route, the interview route and the jobs route next to it; never prints CV text.
 // Needs a fresh server with the default limit (RATE_LIMIT unset) and, for the interview route, INTERVIEW_SECRET set (a dummy value is enough locally).
-// With credentials this makes one scored request (3 model calls), one match (4) and up to 3 interview calls; without, up to 3 failing ones of each, and no model call.
+// With credentials this makes one scored request (3 model calls), up to 3 matches (4 calls each) and up to 3 interview calls; without, up to 3 failing ones of each, and no model call.
 const url = process.env.SCORE_URL;
 if (!url) {
   console.error("Set SCORE_URL, for example http://localhost:3000/api/score");

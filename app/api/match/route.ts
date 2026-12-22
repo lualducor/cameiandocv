@@ -11,8 +11,8 @@ import { ERROR_FORMAT, MATCH_DELIMITER } from "../../../lib/match/constants.ts";
 import { matchCv } from "../../../lib/match/match.ts";
 import { extractRequirements, findInCv, matchWorstCase } from "../../../lib/match/model.ts";
 
-const ERROR_RATE = { es: "Solo puedes hacer un match por hora. Vuelve en una hora.", en: "You can run one match per hour. Come back in an hour." };
-const MATCHES_PER_HOUR: number | undefined = undefined; // undefined: the default of `hit`, one. Raising it is the owner's order, and the "once per hour" texts change with it.
+const ERROR_RATE = { es: "Solo puedes hacer tres matches por hora. Vuelve en una hora.", en: "You can run up to three matches per hour. Come back in an hour." };
+const MATCHES_PER_HOUR = 3; // delivered matches per visitor per hour; the visitor texts say three
 const matches: RateMap = new Map(); // its own map: a match never uses the visitor's score of the hour, and the other way round
 
 const bodyLang = (cv: string): "es" | "en" => detectLang(prepare(cv.slice(0, 5000))) ?? "en";
