@@ -91,9 +91,48 @@ test("query: a date before the role on the same line does not take the bullet ab
   assert.deepEqual(cvQuery(cv).roleGroups, [["Analista de datos"]]);
 });
 
+test("query: only a place line that names a foreign country or US state is abroad", () => {
+  const abroad = (...lines: string[]) => cvQuery(["Persona Prueba", ...lines, "", "Experiencia", "Analista, 2020 - 2021"].join("\n")).abroad;
+  for (const place of ["Austin, Texas", "Austin, TX", "Miami, Florida", "Bangalore, India", "London, United Kingdom", "Madrid, España", "Lima, Perú", "Córdoba, Argentina", "Washington, D.C.", "Washington, DC", "Denver, Colorado", "London, England"]) {
+    assert.equal(abroad(place), true, place);
+  }
+  for (const place of ["Bogotá, D.C.", "Medellín, Colombia", "Quibdó, Chocó", "Leticia, Amazonas", "Mitú, Vaupés", "Ocaña, Norte de Santander", "Florida, Valle del Cauca",
+    "La Argentina, Huila", "Armenia, Quindío", "Bogotá, CO", "Python, SQL", "Ventas, caja",
+    "Bogotá, DC", "BOGOTA, DC", "Suba, Bogotá, DC", "Python, SQL, IA", "Persona Prueba, MD", "Ingeniero, MBA, PA", "Cali, VA", "Auditorías, NC"]) {
+    assert.equal(abroad(place), false, place);
+  }
+  assert.equal(abroad("Python, SQL", "Austin, Texas"), true);
+  assert.equal(abroad("Cali, Colombia", "Miami, Florida"), false);
+  assert.equal(abroad(), false);
+  for (const home of ["Medellín, Antioquia", "Bogotá, Cundinamarca", "Cali, Valle"]) {
+    for (const other of ["Clientes en Perú, Chile, Ecuador", "MBA, Universidad Inventada, España", "Analista, Banco Inventado, Panamá", "Disponible para viajar, USA"]) {
+      assert.equal(abroad(home, other), false, `${home} / ${other}`);
+      assert.equal(abroad(other, home), false, `${other} / ${home}`);
+    }
+  }
+  // a home line need not have the shape of a place line
+  for (const [home, other] of [
+    ["Bogotá", "Clientes en Perú, Chile, Ecuador"], ["Bogotá D.C.", "MBA, Universidad Inventada, España"], ["Medellín", "MBA, Universidad Inventada, España"],
+    ["Medellín - Colombia", "Clientes en Perú, Chile, Ecuador"], ["Ciudad: Medellín, Colombia", "Clientes en Perú, Chile, Ecuador"],
+    ["Calle 10 # 5-20, Medellín, Colombia", "MBA, Universidad Inventada, España"], ["Tel: 300 000 0009 | Cali, Colombia", "Disponible para viajar, USA"],
+  ]) assert.equal(abroad(home, other), false, `${home} / ${other}`);
+  for (const [place, other] of [["Austin, Texas", "Clients in, Peru, Chile"], ["London, United Kingdom", "MBA, Invented University, Spain"], ["Denver, Colorado", "Available to travel, USA"]]) {
+    assert.equal(abroad(place, other), true, `${place} / ${other}`);
+  }
+  for (const name of ["en-3", "en-4", "en-5"]) assert.equal(cvQuery(prepare(fixture(name))).abroad, true, name);
+});
+
+test("route: a CV from abroad is asked for a role and then gets cards; a CV with no place gets cards", async () => {
+  serve(WORDS.flatMap(thrice));
+  const cv = fixture("en-3");
+  assert.deepEqual((await post({ cv })).data, { kind: "question", date: "2026-12-21", abroad: true });
+  assert.ok((await post({ cv, role: "Backend Developer" })).data.jobs.length > 0);
+  assert.ok((await post({ cv: fixture("cv-2") })).data.jobs.length > 0);
+});
+
 test("role words: anywhere in a title counts, a location word does not; a role can be asked for", () => {
   const s = snap([...thrice("Técnico electricista"), ...thrice("Asesor Bogota")]);
-  assert.deepEqual(rolesOf({ roleGroups: [["Electricista"], ["Bogotá"]], skills: [], city: null }, s), ["Electricista"]);
+  assert.deepEqual(rolesOf({ roleGroups: [["Electricista"], ["Bogotá"]], skills: [], city: null, abroad: false }, s), ["Electricista"]);
 });
 
 test("pair list: common English roles find a Spanish title", () => {

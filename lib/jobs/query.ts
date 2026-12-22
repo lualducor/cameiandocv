@@ -1,7 +1,8 @@
+import { DEPARTMENTS, FOREIGN_COUNTRIES, US_STATES, US_STATE_CODES } from "./constants.ts";
 import { hasOpenEnd, headingOf, lines, sectionLines, yearsOf } from "../score/text.ts";
 
 /** What a CV says about the job wanted. A role group holds readings of one place in the CV, best first. */
-export interface CvQuery { roleGroups: string[][]; skills: string[]; city: string | null }
+export interface CvQuery { roleGroups: string[][]; skills: string[]; city: string | null; abroad: boolean }
 
 // Longer lines are not headlines, roles or skill lists, and this bounds the regex time of every step below.
 const MAX_LINE = 600;
@@ -14,6 +15,18 @@ const OPEN_END_WORDS = /^(?:actualidad|actual|presente?|present|currently|curren
 
 const short = (s: string, max: number) => s !== "" && s.split(" ").length <= max;
 const tidy = (s: string) => s.replace(/\([^()]*\)/g, " ").replace(/\s+/g, " ").trim().replace(/^[•*·-] ?/, "");
+
+// Whether a place line is at home (false) or abroad (true); null when it names neither ("Python, SQL", a small town alone).
+// shortcut: a foreign city written without its country or state gets cards; a list of world cities if that matters.
+function isAbroad(place: string): boolean | null {
+  const fold = (p: string) => p.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").trim();
+  const parts = place.split(/[,()|/]| [-–—] /).map(fold);
+  if (parts.some((p) => /\b(?:colombia|bogota)\b/.test(p))) return false;
+  if (parts.some((p) => FOREIGN_COUNTRIES.has(p))) return true;
+  if (parts.some((p) => DEPARTMENTS.has(p))) return false; // "Florida, Valle del Cauca"
+  const [, code, ...more] = tidy(place).split(",").map((p) => p.trim()); // a code counts only as "City, XX"
+  return parts.some((p) => US_STATES.has(p)) || (more.length === 0 && US_STATE_CODES.has(code)) || null;
+}
 
 /** `cv` is already masked (`prepare`). */
 export function cvQuery(cv: string): CvQuery {
@@ -44,6 +57,9 @@ export function cvQuery(cv: string): CvQuery {
     .filter((s) => short(s, MAX_SKILL_WORDS))
     .slice(0, MAX_SKILLS);
 
-  const place = top.find((l) => l.includes(",") && !/[:@.\d[]/.test(l.replace(/D\.C\./g, "")) && short(l, 6));
-  return { roleGroups: roleGroups.slice(0, MAX_ROLE_GROUPS), skills, city: place ? place.split(",")[0].trim() : null };
+  const places = top.filter((l) => l.includes(",") && !/[:@.\d[]/.test(l.replace(/D\.C\./g, "")) && short(l, 6));
+  const verdicts = places.map(isAbroad);
+  const home = top.some((l) => /\b(?:colombia|bogota)\b|^(?:medellin|cali|barranquilla|cartagena|bucaramanga|cucuta|pereira|manizales|ibague|santa marta|villavicencio|neiva|pasto|monteria|armenia|popayan|tunja|valledupar|sincelejo)$/.test(l.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "")));
+  const abroad = !home && !verdicts.includes(false) && verdicts.includes(true); // any home line wins
+  return { roleGroups: roleGroups.slice(0, MAX_ROLE_GROUPS), skills, city: places.length ? places[0].split(",")[0].trim() : null, abroad };
 }

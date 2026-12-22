@@ -66,6 +66,24 @@ for (const [lang, question, search, empty] of [["en", "Which role are you lookin
   });
 }
 
+for (const [lang, sentence, search, lead] of [
+  ["en", "This list only has jobs in Colombia. Which role do you want to see?", "Search", "Jobs in Colombia"],
+  ["es", "Esta lista solo tiene ofertas en Colombia. ¿Qué cargo quieres ver?", "Buscar", "Ofertas en Colombia"],
+]) {
+  test(`${lang}: a CV from abroad is told the list is Colombian, then gets cards`, async ({ page }) => {
+    await page.addInitScript((l) => localStorage.setItem("cameiandocv-lang", l), lang);
+    await open(page, (n) => ({ json: n === 1 ? { kind: "question", date: today, abroad: true } : LIST }));
+    await page.locator("#cv-file").setInputFiles(cv);
+    await expect(page.getByLabel(sentence)).toBeVisible();
+    await expect(page.locator(".jobs > li")).toHaveCount(0);
+    await expect(page.locator("#job-role-hint")).toHaveCount(0);
+    await expect(page.locator(".match").filter({ has: page.locator("#jobs-title") })).toContainText(lead);
+    await page.getByLabel(sentence).fill("analyst");
+    await page.getByRole("button", { name: search, exact: true }).click();
+    await expect(page.locator(".jobs > li")).toHaveCount(5);
+  });
+}
+
 test("429 and 503 keep the score; an old date changes the heading", async ({ page }) => {
   await open(page, (n) => n === 1 ? { status: 429, headers: { "retry-after": "600" }, json: { error: "x" } } : n === 2 ? { status: 503, json: { error: "x" } } : { json: { ...LIST, date: "2026-01-02" } });
   await page.locator("#cv-file").setInputFiles(cv);

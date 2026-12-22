@@ -1,7 +1,7 @@
 import { ScoreError } from "./score-client";
 
 export type Job = { id: string; title: string; employer: string; location: string; url: string; last_seen_at: string; text: string };
-export type JobsResult = { kind: "jobs"; date: string; jobs: Job[] } | { kind: "question"; date: string };
+export type JobsResult = { kind: "jobs"; date: string; jobs: Job[] } | { kind: "question"; date: string; abroad?: boolean };
 
 export async function searchJobs(cv: string, role?: string): Promise<JobsResult> {
   let res: Response;

@@ -52,7 +52,9 @@ export default function JobsPanel({ cv, stored, t, ui, onPick }: { cv: string; s
   const done = st.s === "done" ? st : null;
   const jobs = done?.r.kind === "jobs" ? done.r.jobs : null;
   const asking = done?.r.kind === "question";
-  const status = st.s === "working" ? j.working : asking ? j.question : jobs ? (jobs.length ? j.found(jobs.length) : j.none) : "";
+  const abroad = done?.r.kind === "question" && done.r.abroad;
+  const question = abroad ? j.abroad : j.question;
+  const status = st.s === "working" ? j.working : asking ? question : jobs ? (jobs.length ? j.found(jobs.length) : j.none) : "";
   return (
     <section className="match" aria-labelledby="jobs-title">
       <h2 id="jobs-title">{done?.old ? j.titleOld : j.title}</h2>
@@ -82,9 +84,9 @@ export default function JobsPanel({ cv, stored, t, ui, onPick }: { cv: string; s
       )}
       {(asking || jobs?.length === 0) && (
         <form className="match-form" onSubmit={(e) => { e.preventDefault(); if (role.trim().length >= 2) search(role.trim()); }}>
-          <label htmlFor="job-role">{j.question}</label>
-          {asking && <span id="job-role-hint" className="small">{j.questionHint}</span>}
-          <input id="job-role" type="text" maxLength={80} value={role} aria-describedby={asking ? "job-role-hint" : undefined} onChange={(e) => setRole(e.target.value)} />
+          <label htmlFor="job-role" className={abroad ? "sr" : undefined}>{question}</label>{/* the status line already shows it */}
+          {asking && !abroad && <span id="job-role-hint" className="small">{j.questionHint}</span>}
+          <input id="job-role" type="text" maxLength={80} value={role} aria-describedby={asking && !abroad ? "job-role-hint" : undefined} onChange={(e) => setRole(e.target.value)} />
           <div className="actions sm">
             <button type="submit" className="btn btn-primary" disabled={role.trim().length < 2}>{j.search}</button>
           </div>

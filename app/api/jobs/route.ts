@@ -52,10 +52,12 @@ export async function POST(request: Request) {
   if (!snap) return fail(ERROR_NO_SNAPSHOT, 503, "no_snapshot");
 
   const query = cvQuery(cv);
-  const roles = role === undefined ? rolesOf(query, snap) : [role];
+  // the list holds jobs in Colombia only: a CV from abroad is asked first, and a typed role is searched as any other
+  const abroad = role === undefined && query.abroad;
+  const roles = role !== undefined ? [role] : abroad ? [] : rolesOf(query, snap);
   if (roles.length === 0) {
     console.info("jobs: question");
-    return Response.json({ kind: "question", date: snap.snapshot_date });
+    return Response.json({ kind: "question", date: snap.snapshot_date, ...(abroad && { abroad }) });
   }
   // posting text comes from outside sites: e-mails, phones and markup are removed before it leaves
   const jobs = rank(roles, query.skills, query.city, snap, JOBS_MAX).map((p) => ({

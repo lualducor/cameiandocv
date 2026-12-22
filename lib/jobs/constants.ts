@@ -9,6 +9,30 @@ export const ERROR_FORMAT = 'Send JSON with "cv" and, optionally, "role". / Env�
 export const ERROR_RATE = "You searched too many times. Come back in an hour. / Buscaste demasiadas veces. Vuelve en una hora.";
 export const ERROR_NO_SNAPSHOT = "The job list is not available now. / La lista de ofertas no está disponible ahora.";
 
+// Place words that decide whether a CV's place line is abroad, lower case and without accents, matched against a whole part
+// of the line. Country names that are also Colombian towns are left out (Armenia, Argelia, Montenegro, Palestina, Líbano, Jordán).
+const set = (s: string) => new Set(s.split(","));
+export const FOREIGN_COUNTRIES = set(
+  "argentina,australia,austria,belgium,belgica,bolivia,brazil,brasil,canada,chile,china,costa rica,cuba,dinamarca,denmark,dominican republic,republica dominicana," +
+  "ecuador,egypt,egipto,el salvador,england,inglaterra,scotland,escocia,wales,gales,ireland,irlanda,united kingdom,reino unido,uk,united states,united states of america," +
+  "estados unidos,usa,us,france,francia,germany,alemania,greece,grecia,guatemala,haiti,honduras,hong kong,india,indonesia,israel,italy,italia,japan,japon,kenya," +
+  "malaysia,mexico,netherlands,paises bajos,new zealand,nueva zelanda,nicaragua,nigeria,norway,noruega,pakistan,panama,paraguay,peru,philippines,filipinas,poland," +
+  "polonia,portugal,puerto rico,romania,rumania,russia,rusia,saudi arabia,singapore,singapur,south africa,sudafrica,south korea,corea del sur,spain,espana,sweden," +
+  "suecia,switzerland,suiza,turkey,turquia,ukraine,ucrania,united arab emirates,emiratos arabes unidos,uae,uruguay,venezuela,vietnam",
+);
+export const DEPARTMENTS = set(
+  "amazonas,antioquia,arauca,atlantico,bolivar,boyaca,caldas,caqueta,casanare,cauca,cesar,choco,cordoba,cundinamarca,guainia,guaviare,huila,la guajira,guajira," +
+  "magdalena,meta,narino,norte de santander,putumayo,quindio,risaralda,san andres y providencia,santander,sucre,tolima,valle del cauca,valle,vaupes,vichada,bogota d.c.",
+);
+export const US_STATES = set(
+  "alabama,alaska,arizona,arkansas,california,colorado,connecticut,delaware,florida,georgia,hawaii,idaho,illinois,indiana,iowa,kansas,kentucky,louisiana,maine," +
+  "maryland,massachusetts,michigan,minnesota,mississippi,missouri,montana,nebraska,nevada,new hampshire,new jersey,new mexico,new york,nueva york,north carolina," +
+  "north dakota,ohio,oklahoma,oregon,pennsylvania,rhode island,south carolina,south dakota,tennessee,texas,utah,vermont,virginia,washington,west virginia,wisconsin,wyoming",
+);
+// US postal codes, upper case only. Those that a Colombian CV line can also carry are left out, since in doubt the visitor gets
+// cards: AL AR CO CT DC DE GA HI IA ID IN LA MA MD ME MI MO MS MT NC NE ND OK OR PA SC SD UT VA.
+export const US_STATE_CODES = set("AK,AZ,CA,FL,IL,KS,KY,MN,NH,NJ,NM,NV,NY,OH,RI,TN,TX,VT,WA,WI,WV,WY");
+
 // Words that say how senior a person is, not what they do.
 export const SENIORITY = ["senior", "junior", "semisenior", "semi", "sr", "jr", "lead", "ssr"];
 

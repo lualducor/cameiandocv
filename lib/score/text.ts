@@ -21,6 +21,18 @@ const SHAPE_PHONE_RE = /(?<!\p{N})(?<!\d[.,])\+?\(?\d(?:[ .\-()]{0,2}\d){8,14}\)
 const MONEY_BEFORE_RE = /(?:[$€£¥]|\b(?:usd|cop|eur|mxn|gbp)\$?)\s*$/i;
 const MONEY_AFTER_RE = /^\s*(?:%|usd\b|cop\b|eur\b|mxn\b|gbp\b|pesos|d[oó]lares|dollars|euros)/i;
 const YEAR_RANGE_RE = /^(?:19|20)\d\d[ .-]+(?:19|20)\d\d$/;
+// Salaries: one or more amounts in millions ("1.750.905", "1'750.905 - 2.000.000"), perhaps with the weekly hours that follow, "(44".
+const AMOUNTS_RE = /^\d{1,3}(?:[.,']\d{3}){2}(?:[ -]{1,3}\d{1,3}(?:[.,']\d{3}){2})*(?: \(\d{1,2})?$/;
+const CURRENCY_BEFORE_RE = /(?:\$|\bcop)[^\S\n]*$/i;
+const CURRENCY_AFTER_RE = /^[^\S\n]*(?:cop\b|pesos\b|smm?lv\b)/i;
+const SALARY_BEFORE_RE = /\b(?:salario|sueldo|salary)(?:[^\S\n]+(?:base|b[aá]sico|fijo|mensual))*[^\S\n]*:?[^\S\n]*$/i;
+// Labels that are also ordinary words ("Salario fijo", "call center"); after "tel", "cel" or "phone" a number is always a phone.
+const LOOSE_LABEL_RE = /^(?:fijo|contacto?|call)$/i;
+
+function isSalary(run: string, before: string, after: string): boolean {
+  if (CURRENCY_BEFORE_RE.test(before) && /^\d{7,9}$/.test(run)) return true; // $1750905
+  return AMOUNTS_RE.test(run) && (CURRENCY_BEFORE_RE.test(before) || CURRENCY_AFTER_RE.test(after) || SALARY_BEFORE_RE.test(before));
+}
 
 export function normalise(text: string): string {
   return text.replace(/\r\n?/g, "\n").normalize("NFC");
@@ -41,11 +53,16 @@ export function redact(text: string): string {
     .replace(new RegExp(UK_PHONE_RE.source, "gu"), TAG_PHONE)
     .replace(new RegExp(PAREN_PHONE_RE.source, "gu"), TAG_PHONE)
     .replace(new RegExp(INTL_PHONE_RE.source, "gu"), TAG_PHONE)
-    .replace(LABELLED_PHONE_RE, (m, label: string, sep: string, run: string) => {
+    .replace(LABELLED_PHONE_RE, (m, label: string, sep: string, run: string, off: number, all: string) => {
+      const at = off + m.length - run.length;
+      if (LOOSE_LABEL_RE.test(label) && isSalary(run, all.slice(Math.max(0, at - 40), at), all.slice(off + m.length, off + m.length + 12))) return m;
       const digits = run.replace(/\D/g, "").length;
       return digits >= 7 && digits <= 15 && !YEAR_RANGE_RE.test(run) ? `${label}${sep}${TAG_PHONE}` : m;
     })
-    .replace(SHAPE_PHONE_RE, (m, off: number, all: string) => (isOtherNumber(m, all.slice(Math.max(0, off - 6), off), all.slice(off + m.length, off + m.length + 12)) ? m : TAG_PHONE));
+    .replace(SHAPE_PHONE_RE, (m, off: number, all: string) => {
+      const before = all.slice(Math.max(0, off - 40), off), after = all.slice(off + m.length, off + m.length + 12);
+      return isSalary(m, before, after) || isOtherNumber(m, before.slice(-6), after) ? m : TAG_PHONE;
+    });
 }
 
 // Money, a date or a year range; in doubt a 9 to 15 digit run is a phone (a masked id costs nothing, a leaked phone does).
