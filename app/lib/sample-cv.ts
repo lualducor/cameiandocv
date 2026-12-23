@@ -3,7 +3,7 @@ export const SAMPLE_CV_TEXT = `Valentina Ríos Ochoa
 Analista de datos junior
 Bogotá, Colombia
 Correo: valentina.rios@example.com
-Teléfono: +57 300 000 0000
+Teléfono: 000 000 0001
 Fecha de nacimiento: 14 de marzo de 2000
 
 Perfil

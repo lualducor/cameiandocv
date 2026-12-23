@@ -13,7 +13,7 @@ const rubric = parse(readFileSync(new URL("../rubric/cv-score.yaml", import.meta
   criteria: { id: string; name: string; weight: number; levels: { points: number }[] }[];
 };
 const SAMPLES = {
-  es: { cv: SAMPLE_CV_TEXT, result: SAMPLE_RESULT, words: "palabras", sha: "2e2b1945bf064781f2014c88571f8bfa4c90105e439db757779a74bbfe08393c" },
+  es: { cv: SAMPLE_CV_TEXT, result: SAMPLE_RESULT, words: "palabras", sha: "fedbd74517c4143152d7f6d460bed785560ab4b89a60c9093dca9af108f0ea48" },
   en: { cv: SAMPLE_CV_TEXT_EN, result: SAMPLE_RESULT_EN, words: "words", sha: "092a7c02d3a10052ab44d2af8e88022ae60c8d5edbe32d44cd0536034f993200" },
 } as const;
 
