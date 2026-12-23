@@ -8,8 +8,8 @@ const fixture = (n: string) => path.join(__dirname, "fixtures", n);
 
 // No model key on this machine: every test answers /api/score itself.
 const COPY = {
-  en: { daily: "The free analyses of today are used up. Come back tomorrow", rate: "You can try again in 42 minutes", example: /See the example|See an example/ },
-  es: { daily: "Los análisis gratuitos de hoy se agotaron. Vuelve mañana", rate: "Puedes volver a intentarlo en 42 minutos", example: /Ver el ejemplo|Ver un ejemplo/ },
+  en: { daily: "The free scores, matches and interviews of today are used up. Come back tomorrow", rate: "You can try again in 42 minutes", example: /See the example|See an example/, scores: "limit of scores for this hour", matches: "limit of matches for this hour", interviews: "limit of interviews for this hour" },
+  es: { daily: "Los puntajes, las comparaciones y las entrevistas gratuitas de hoy se agotaron. Vuelve mañana", rate: "Puedes volver a intentarlo en 42 minutos", example: /Ver el ejemplo|Ver un ejemplo/, scores: "límite de puntajes de esta hora", matches: "límite de comparaciones de esta hora", interviews: "límite de entrevistas de esta hora" },
 };
 
 for (const lang of ["en", "es"] as const) {
@@ -45,6 +45,18 @@ for (const lang of ["en", "es"] as const) {
     await expect(page.locator(".state-card[role=alert]")).toContainText(COPY[lang].daily);
   });
 
+  test(`503 busy on the interview, ${lang}: the card says to try again later, not tomorrow`, async ({ page }) => {
+    await page.route("**/api/interview", (r) => r.fulfill({ status: 503, json: { error: "x", code: "busy" } }));
+    await page.addInitScript((l) => localStorage.setItem("cameiandocv-lang", l), lang);
+    await page.goto("/");
+    await page.getByRole("button", { name: lang === "en" ? "See an example" : "Ver un ejemplo" }).click();
+    await page.getByRole("button", { name: lang === "en" ? "Start the interview" : "Empezar la entrevista" }).click();
+    const alert = page.locator(".state-card[role=alert]");
+    await expect(alert).toContainText(lang === "en" ? "Too many interviews are open right now" : "Hay demasiadas entrevistas abiertas en este momento");
+    await expect(alert).toContainText(lang === "en" ? "Try again later" : "Intenta más tarde");
+    await expect(alert).not.toContainText(/tomorrow|mañana/);
+  });
+
   test(`429, ${lang}: minutes left from Retry-After and a link to the stored example`, async ({ page }) => {
     await page.route("**/api/score", (r) => r.fulfill({ status: 429, headers: { "retry-after": "2520" }, json: { error: "x", retryAfter: 2520 } }));
     await page.addInitScript((l) => localStorage.setItem("cameiandocv-lang", l), lang);
@@ -52,7 +64,23 @@ for (const lang of ["en", "es"] as const) {
     await page.locator("#cv-file").setInputFiles(fixture("cv-ficticio.docx"));
     const alert = page.locator(".state-card[role=alert]");
     await expect(alert).toContainText(COPY[lang].rate);
+    await expect(alert.getByRole("heading")).toContainText(COPY[lang].scores);
     await alert.getByRole("button", { name: COPY[lang].example }).click();
     await expect(page.locator("[data-criterion]")).toHaveCount(7);
+  });
+
+  test(`429 on match and on the interview, ${lang}: each card names its own limit`, async ({ page }) => {
+    await page.route(/\/api\/(match|interview)$/, (r) => r.fulfill({ status: 429, headers: { "retry-after": "2520" }, json: { error: "x", retryAfter: 2520 } }));
+    await page.addInitScript((l) => localStorage.setItem("cameiandocv-lang", l), lang);
+    await page.goto("/");
+    await page.getByRole("button", { name: lang === "en" ? "See an example" : "Ver un ejemplo" }).click();
+    const alert = page.locator(".state-card[role=alert]");
+    await page.getByRole("button", { name: lang === "en" ? "Start the interview" : "Empezar la entrevista" }).click();
+    await expect(alert.getByRole("heading")).toContainText(COPY[lang].interviews);
+    await page.getByLabel(lang === "en" ? "Job posting text" : "Texto de la oferta").fill("We need a junior analyst with SQL and Excel for our sales team.");
+    await page.getByRole("button", { name: lang === "en" ? "Match" : "Comparar", exact: true }).click();
+    await expect(alert).toHaveCount(2);
+    await expect(alert.first().getByRole("heading")).toContainText(COPY[lang].matches);
+    await expect(alert.first()).toContainText(COPY[lang].rate);
   });
 }

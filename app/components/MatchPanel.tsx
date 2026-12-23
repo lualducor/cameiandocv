@@ -128,7 +128,7 @@ export default function MatchPanel({ cv, t, ui, onAnnounce, pick }: { cv: string
         </div>
       </form>
       {busy && <p className="small" role="status">{m.working}</p>}
-      {st.s === "problem" && <ProblemCard heading="h2" p={st.p} t={t} onSample={showExample} onRetry={() => setSt({ s: "form" })} onFile={() => {}} />}
+      {st.s === "problem" && <ProblemCard what="match" heading="h2" p={st.p} t={t} onSample={showExample} onRetry={() => setSt({ s: "form" })} onFile={() => {}} />}
       {st.s === "result" && <Card key={st.stored ? `sample-${ui}` : "live"} r={st.stored ? MATCH_SAMPLES[ui].result : st.r} stored={st.stored} t={t} ui={ui} headingRef={heading} />}
     </section>
   );

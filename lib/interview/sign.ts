@@ -1,8 +1,15 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { MIN_SECRET_BYTES } from "./constants.ts";
 import type { QuestionType } from "./constants.ts";
 import type { CvLang } from "../score/lang.ts";
 
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
+
+/** The secret must exist; in production it must also hold at least 32 bytes. Never read at module load, never logged. */
+export function interviewSecret(): string | null {
+  const s = process.env.INTERVIEW_SECRET ?? "";
+  return !s || (process.env.NODE_ENV === "production" && Buffer.byteLength(s) < MIN_SECRET_BYTES) ? null : s;
+}
 
 export interface SignedQuestion { n: number; type: QuestionType; question: string }
 

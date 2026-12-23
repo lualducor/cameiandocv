@@ -1,8 +1,10 @@
 import { BedrockRuntimeClient, ConverseCommand, InvokeModelCommand } from "@aws-sdk/client-bedrock-runtime";
 import {
-  DEFAULT_REGION, EMBED_DIMENSIONS, EMBED_MODEL_ID, ERROR_MODEL, MAX_FINDINGS_PER_CRITERION, MAX_SPELLING_STRING_CHARS, MAX_SUMMARY_CHARS, MAX_TOKENS, MODEL_CRITERIA, MODEL_ID, MODEL_RETRIES, MODEL_RUNS, RETRY_DELAY_MS,
+  EMBED_DIMENSIONS, EMBED_MODEL_ID, ERROR_MODEL, MAX_FINDINGS_PER_CRITERION, MAX_SPELLING_STRING_CHARS, MAX_SUMMARY_CHARS, MAX_TOKENS, MODEL_CRITERIA, MODEL_ID, MODEL_RETRIES, MODEL_RUNS, RETRY_DELAY_MS,
   ALWAYS_ACCENTED, ALWAYS_MISSPELLED_EN, DIACRITIC_WORDS, SCORE_DEADLINE_MS, SPELLING_LEVEL_MAX_ERRORS, TAG_EMAIL, TAG_PHONE, TEMPERATURE, TIMEOUT_MS, TOOL_NAME, TOP_P,
+  awsRegion,
 } from "./constants.ts";
+import { reasonOf } from "./errors.ts";
 import type { ModelCriterionId } from "./constants.ts";
 import type { CvLang } from "./lang.ts";
 import { criterionText } from "./rubric.ts";
@@ -237,7 +239,7 @@ let client: BedrockRuntimeClient | undefined;
 
 /** Reads the environment per request, never at module load. Credentials: default provider chain (profile locally, the environment's role on Amplify). */
 function bedrock(): { client: BedrockRuntimeClient; modelId: string } {
-  client ??= new BedrockRuntimeClient({ region: process.env.BEDROCK_REGION || process.env.AWS_REGION || DEFAULT_REGION });
+  client ??= new BedrockRuntimeClient({ region: awsRegion() });
   return { client, modelId: process.env.BEDROCK_MODEL_ID || MODEL_ID };
 }
 
@@ -266,16 +268,17 @@ function attempt(text: string, lang: CvLang, deadline: number): Promise<ModelAns
   return converse(sys.content, user.content, EVALUATE_SCHEMA, (input) => validateEvaluate(input, text, lang), lang, deadline);
 }
 
-// Hard cap of Bedrock sends in this process. Unset env = no cap. Check and increment run in one synchronous step, so parallel requests cannot pass it together.
+// Hard cap of Bedrock sends in this process. Unset env = no cap. Check and increment run in one synchronous step, before the charge is awaited, so parallel requests cannot pass it together.
 let sends = 0;
 export const resetSends = () => { sends = 0; resetDaily(); };
-function takeSend(cost: number, holdId?: string): Charge {
+async function takeSend(cost: number, holdId?: string, reserve = 0): Promise<Charge> {
   const limit = Number(process.env.MODEL_CALL_LIMIT);
   if (process.env.MODEL_CALL_LIMIT && Number.isFinite(limit) && sends >= limit) throw unusable("call_limit");
-  const charge = chargeDaily(cost, holdId); // every send is charged its worst case before it goes, retries included
-  if (!charge) throw new ScoreError(503, ERROR_MODEL, "daily_limit");
   sends++;
-  return charge;
+  const charge = await chargeDaily(cost, holdId, undefined, reserve); // every send is charged its worst case before it goes, retries included
+  if (charge) return charge;
+  sends--;
+  throw new ScoreError(503, ERROR_MODEL, "daily_limit");
 }
 
 /** Worst-case cost (micro-dollars) of one send: all the input text, tool name, description and schema, plus the output cap. */
@@ -289,13 +292,13 @@ export function scoreWorstCase(prepared: string, lang: CvLang): number {
   return MODEL_RUNS * (1 + MODEL_RETRIES) * callCost(sys.content, user.content, EVALUATE_SCHEMA, tool, MAX_TOKENS);
 }
 
-/** `tag` starts the log lines (score, match, interview or jobs); `maxTokens` is the output cap of the call; `holdId`: the interview whose held feedback charge this call takes (the feedback only). */
-export async function converse<T>(system: string, user: string, schema: object, parse: (input: unknown) => T, lang: CvLang, deadline: number, describe?: string, tag = "score", maxTokens = MAX_TOKENS, holdId?: string, toolName = TOOL_NAME): Promise<T> {
+/** `tag` starts the log lines (score, match, interview or jobs); `maxTokens` is the output cap of the call; `holdId`: the interview whose held feedback charge this call takes (the feedback only); `reserve`: what the charge must leave in the daily budget. */
+export async function converse<T>(system: string, user: string, schema: object, parse: (input: unknown) => T, lang: CvLang, deadline: number, describe?: string, tag = "score", maxTokens = MAX_TOKENS, holdId?: string, toolName = TOOL_NAME, reserve = 0): Promise<T> {
   let status = 0; // HTTP status of the Bedrock response; 0 = no response
   let finish = "none";
   try {
     const tool = describe ?? (lang === "en" ? "Delivers the evaluation of the CV." : "Entrega la evaluación de la hoja de vida.");
-    const charge = takeSend(callCost(system, user, schema, tool, maxTokens), holdId);
+    const charge = await takeSend(callCost(system, user, schema, tool, maxTokens), holdId, reserve);
     const { client, modelId } = bedrock();
     const res = await client.send(
       new ConverseCommand({
@@ -313,7 +316,7 @@ export async function converse<T>(system: string, user: string, schema: object, 
     );
     status = res.$metadata.httpStatusCode ?? 0;
     const u = res.usage; // refund the worst-case charge down to the real cost; a response without both token counts keeps the full charge
-    if (typeof u?.inputTokens === "number" && typeof u.outputTokens === "number") refundDaily(charge, actualCost(u.inputTokens, u.outputTokens));
+    if (typeof u?.inputTokens === "number" && typeof u.outputTokens === "number") await refundDaily(charge, actualCost(u.inputTokens, u.outputTokens));
     if (typeof res.stopReason === "string" && /^[a-z_]{1,30}$/.test(res.stopReason)) finish = res.stopReason;
     // Token counts are numbers only: safe to log, and the cost section of the README is measured from them.
     console.info(`${tag}: model_ok in=${res.usage?.inputTokens ?? 0} out=${res.usage?.outputTokens ?? 0}`);
@@ -329,16 +332,16 @@ export async function converse<T>(system: string, user: string, schema: object, 
   }
 }
 
-/** The Titan vector of `text` (already masked): one call, charged and settled like any other. */
-export async function embed(text: string, deadline: number): Promise<number[]> {
+/** The Titan vector of `text` (already masked): one call, charged and settled like any other; the charge must leave `reserve` in the daily budget. */
+export async function embed(text: string, deadline: number, reserve = 0): Promise<number[]> {
   try {
-    const charge = takeSend(worstEmbedCost(text.length));
+    const charge = await takeSend(worstEmbedCost(text.length), undefined, reserve);
     const res = await bedrock().client.send(
       new InvokeModelCommand({ modelId: EMBED_MODEL_ID, contentType: "application/json", body: JSON.stringify({ inputText: text, dimensions: EMBED_DIMENSIONS, normalize: true }) }),
       { abortSignal: AbortSignal.timeout(Math.max(1, deadline - Date.now())) },
     );
     const { embedding, inputTextTokenCount: tokens } = JSON.parse(new TextDecoder().decode(res.body));
-    if (typeof tokens === "number") refundDaily(charge, embedCost(tokens));
+    if (typeof tokens === "number") await refundDaily(charge, embedCost(tokens));
     console.info(`jobs: embed_ok in=${Number(tokens) || 0}`);
     if (!Array.isArray(embedding) || embedding.length !== EMBED_DIMENSIONS || !embedding.every(Number.isFinite)) throw unusable();
     return embedding;
@@ -347,11 +350,4 @@ export async function embed(text: string, deadline: number): Promise<number[]> {
     console.error(`jobs: embed_failed reason=${err.reason}`);
     throw err;
   }
-}
-
-function reasonOf(e: unknown): string {
-  const name = e instanceof Error ? e.name : "";
-  if (name === "TimeoutError" || name === "AbortError") return "timeout";
-  if (/^[A-Za-z]{1,40}$/.test(name) && name !== "Error") return name.slice(0, 40); // AWS error class, e.g. CredentialsProviderError, ThrottlingException
-  return "network";
 }

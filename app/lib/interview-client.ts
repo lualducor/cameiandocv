@@ -31,6 +31,8 @@ async function post(body: unknown): Promise<Record<string, unknown>> {
     throw new ScoreError("rate", undefined, res.headers.get("retry-after") && Number.isFinite(n) && n > 0 ? n : null);
   }
   if (res.status === 503 && data?.code === "daily_limit") throw new ScoreError("daily");
+  if (res.status === 503 && data?.code === "feedback_daily_limit") throw new ScoreError("feedbackDaily");
+  if (res.status === 503 && data?.code === "busy") throw new ScoreError("busy");
   if (res.status === 422) throw new ScoreError("language");
   // 400, 413, 415, and the 502 of the feedback carry a message written by the route, in the language sent with the request (the site language at the start).
   if ([400, 409, 413, 415].includes(res.status) || (res.status === 502 && (data?.code === "feedback_unavailable" || data?.code === "secret"))) {

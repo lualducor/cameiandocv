@@ -4,7 +4,7 @@ Entry to the AWS "Amplify Your Ideas" competition: a free CV score, 0 to 100, wi
 
 - Built with the AWS Agent Toolkit skill `aws-amplify` (Amplify Gen 3: `amplify.jsonc`, `aws amplifygen3`). Every Amplify step goes through that skill.
 - AWS CLI profile `careercoach`, selected Region `us-east-2`. Node 24 or later.
-- No database, no sign-in, four server routes (`/api/score`, `/api/match`, `/api/interview`, `/api/jobs`). No CV text is stored or logged.
+- One DynamoDB table (`COUNTERS_TABLE`) that holds only the shared limit counters, never CV text or an address (`lib/score/counters.ts`); no other database, no sign-in, four server routes (`/api/score`, `/api/match`, `/api/interview`, `/api/jobs`). No CV text is stored or logged.
 - `/api/jobs` reads `data/snapshot.json` (job postings) and `data/vectors.bin` (their vectors): deployed with the app through `.amplifyignore`, ignored by git, never committed.
 - No key, token or password in this repository. Secrets are set in the Amplify console by the owner.
 - Code, identifiers and commits in English; the page is English by default, with Spanish (Colombia) through the language selector (`app/lib/i18n.ts`).

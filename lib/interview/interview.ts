@@ -1,4 +1,4 @@
-import { STAR_ALL, STAR_PART_NAMES, starSome, EXPIRY_MS, INTERVIEW_QUESTIONS, MAX_ANSWER_CHARS, MAX_TRANSCRIPT_CHARS, NOTE_NO_QUOTE, NOTE_NO_RESULT, NOTE_UNASSESSED, TEMPLATES, TYPES } from "./constants.ts";
+import { STAR_ALL, STAR_PART_NAMES, starSome, EXPIRY_MS, HOLD_MS, INTERVIEW_QUESTIONS, MAX_ANSWER_CHARS, MAX_TRANSCRIPT_CHARS, NOTE_NO_QUOTE, NOTE_NO_RESULT, NOTE_UNASSESSED, TEMPLATES, TYPES } from "./constants.ts";
 import type { ErrorCode, QuestionType } from "./constants.ts";
 import { checkQuestion } from "./check.ts";
 import { askFeedback, askQuestions } from "./model.ts";
@@ -26,7 +26,8 @@ export class InterviewError extends Error {
 
 export interface Interview { id: string; exp: number; sig: string; questions: SignedQuestion[] }
 /** `keep`: calls of the visitor's hour that must stay free after this one. */
-export type Take = (keep: number) => { ok: boolean; retryAfter: number };
+type Taken = { ok: boolean; retryAfter: number };
+export type Take = (keep: number) => Taken | Promise<Taken>;
 
 const ALL = Array.from({ length: INTERVIEW_QUESTIONS }, (_, i) => i + 1);
 const CHECK_REASON = /^(invalid|empty|length)$/; // the model answered, but unusably: the retry may fix it, and a template can replace it
@@ -34,16 +35,17 @@ const TRANSPORT_REASON = /^(timeout|ThrottlingException)$/; // retried once, nev
 
 /**
  * Call 1: the five questions in ONE model call. Code checks all five; the failed ones are asked once more (the single retry of the interview);
- * a question still failing becomes the fixed template of its type, with no model call. The interview's feedback is held in the daily budget before call 1 is admitted (503 daily_limit when the hold does not fit).
+ * a question still failing becomes the fixed template of its type, with no model call. The interview's feedback is held in the daily budget for HOLD_MS before call 1 is admitted (503 daily_limit when the hold does not fit, 503 busy when too many interviews wait for theirs).
  */
 export async function createInterview(a: { cv: string; posting: string; lang: CvLang; ctx: string; secret: string; now: number; take: Take }): Promise<Interview> {
   const id = newInterviewId();
   const exp = a.now + EXPIRY_MS;
-  if (!holdFeedback(id, exp, a.now)) throw new InterviewError(503, "daily_limit");
+  const hold = await holdFeedback(id, a.now + HOLD_MS, a.now);
+  if (hold !== "held") throw new InterviewError(503, hold === "busy" ? "busy" : "daily_limit");
   try {
     return await ask(a, id, exp);
   } catch (e) {
-    releaseHold(id); // no interview was delivered: its hold goes back
+    await releaseHold(id, a.now); // no interview was delivered: its hold goes back
     throw e;
   }
 }
@@ -54,7 +56,7 @@ async function ask(a: { cv: string; posting: string; lang: CvLang; ctx: string; 
   let pending = ALL;
   let lastError: ScoreError | null = null;
   for (let attempt = 0; attempt < 2 && pending.length; attempt++) {
-    const t = a.take(1);
+    const t = await a.take(1);
     if (!t.ok) {
       if (attempt === 0) throw new InterviewError(429, "budget", t.retryAfter);
       break; // no room for the retry: templates
@@ -166,7 +168,7 @@ export function buildFeedback(raw: RawItem[], answers: string[], lang: CvLang): 
 }
 
 // Interviews whose feedback call was sent: id -> expiry. In memory, pruned on expiry.
-// shortcut: per server instance (another instance or a restart forgets it); upgrade to a shared store with the daily budget.
+// shortcut: per server instance (another instance or a restart forgets it), so a replay there makes a call; the visitor's calls of the hour and the daily budget still bound it.
 const used = new Map<string, number>();
 export const resetUsed = () => used.clear();
 
@@ -174,14 +176,14 @@ export const resetUsed = () => used.clear();
 export async function giveFeedback(a: { id: string; exp: number; cv: string; posting: string; lang: CvLang; questions: SignedQuestion[]; answers: string[]; now: number; take: Take }): Promise<FeedbackItem[]> {
   for (const [k, e] of used) if (e <= a.now) used.delete(k);
   if (used.has(a.id)) throw new InterviewError(409, "interview_used");
-  const t = a.take(0);
-  if (!t.ok) throw new InterviewError(429, "budget", t.retryAfter);
   used.set(a.id, a.exp); // check and mark in one synchronous step: parallel replays cannot all pass
+  const t = await a.take(0);
+  if (!t.ok) { used.delete(a.id); throw new InterviewError(429, "budget", t.retryAfter); } // nothing was sent
   const qas: Qa[] = a.questions.map((q, i) => ({ n: q.n, question: q.question, answer: a.answers[i] }));
   try {
     return buildFeedback(await askFeedback(a.cv, a.posting, a.lang, qas, a.now + SCORE_DEADLINE_MS, a.id), a.answers, a.lang);
   } catch (e) {
-    if (e instanceof ScoreError && e.reason === "daily_limit") { used.delete(a.id); throw new InterviewError(503, "daily_limit"); } // nothing was sent: the visitor may retry tomorrow
+    if (e instanceof ScoreError && e.reason === "daily_limit") { used.delete(a.id); throw new InterviewError(503, "feedback_daily_limit"); } // the hold was over and the day is full. Nothing was sent, so the interview stays usable until its expiry
     throw new InterviewError(502, "feedback_unavailable");
   }
 }

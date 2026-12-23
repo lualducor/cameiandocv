@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { INTERVIEW_SAMPLES } from "../app/lib/sample-interview";
+import { DICT } from "../app/lib/i18n";
 
 // a result page searches jobs by itself; no test here is about that
 test.beforeEach(({ page }) => page.route("**/api/jobs", (r) => r.fulfill({ status: 503, json: { error: "x", code: "no_snapshot" } })));
@@ -95,6 +96,29 @@ test("interview: feedback unavailable keeps every question and answer on the pag
   await page.getByRole("button", { name: "Start a new interview" }).click();
   await expect(page.getByRole("button", { name: "Start the interview" })).toBeVisible();
 });
+
+for (const lang of ["en", "es"] as const) {
+  test(`interview: a late feedback on a full day, ${lang}: the card says so, and the questions and answers stay`, async ({ page }) => {
+    const sample = INTERVIEW_SAMPLES[lang], i = DICT[lang].interview, card = DICT[lang].states.feedbackDaily;
+    await mock(page, (n, _, r) => (n === 1
+      ? r.fulfill({ json: { kind: "questions", lang, interview: interviewOf(lang) } })
+      : r.fulfill({ status: 503, json: { error: "x", code: "feedback_daily_limit" } })));
+    await page.addInitScript((l) => localStorage.setItem("cameiandocv-lang", l), lang);
+    await page.goto("/");
+    await page.getByRole("button", { name: lang === "en" ? "See an example" : "Ver un ejemplo" }).click();
+    await page.getByRole("button", { name: i.start, exact: true }).click();
+    for (let k = 0; k < 5; k++) {
+      await page.getByLabel(i.answerLabel).fill(sample.qa[k].answer);
+      await page.getByRole("button", { name: k === 4 ? i.sendLast : i.send, exact: true }).click();
+    }
+    const alert = page.locator(".state-card[role=alert]");
+    await expect(alert).toContainText(card.title);
+    await expect(alert).toContainText(card.body);
+    await expect(alert).not.toContainText(/tomorrow|mañana/);
+    await expect(page.locator(".chat-turn")).toHaveCount(5);
+    for (const x of sample.qa) await expect(page.locator(".chat")).toContainText(x.answer);
+  });
+}
 
 test("interview: the rate card on a 429", async ({ page }) => {
   await mock(page, (_, __, r) => r.fulfill({ status: 429, headers: { "retry-after": "2520" }, json: { error: "x" } }));

@@ -1,6 +1,7 @@
 // Every constant of the scoring module. "chosen" values are pinned by test/chosen.test.ts.
 export const MODEL_ID = "us.amazon.nova-2-lite-v1:0"; // Bedrock inference profile; env BEDROCK_MODEL_ID overrides
 export const DEFAULT_REGION = "us-east-2"; // env BEDROCK_REGION, then AWS_REGION, override
+export const awsRegion = (): string => process.env.BEDROCK_REGION || process.env.AWS_REGION || DEFAULT_REGION; // of Bedrock and of the counters table
 export const EMBED_MODEL_ID = "amazon.titan-embed-text-v2:0"; // the model that built data/vectors.bin
 export const EMBED_DIMENSIONS = 512;
 export const TOOL_NAME = "evaluate_cv";

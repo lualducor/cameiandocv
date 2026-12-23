@@ -61,7 +61,7 @@ test("a call that would pass the budget is refused with 0 sends, and a big call 
   try {
     let sent = 0;
     await withBedrock(async () => { sent++; return toolReply({ ok: 1 }); }, async () => {
-      assert.ok(takeDaily(DAILY_BUDGET_MICRO - SMALL + 1)); // leave one micro-dollar too little
+      assert.ok(await takeDaily(DAILY_BUDGET_MICRO - SMALL + 1)); // leave one micro-dollar too little
       await assert.rejects(call(), { reason: "daily_limit" });
       assert.equal(sent, 0);
       assert.ok(callCost("s".repeat(30_000), "u", {}, "d", 3000) > SMALL);
@@ -69,23 +69,23 @@ test("a call that would pass the budget is refused with 0 sends, and a big call 
   } finally { back(); resetDaily(); }
 });
 
-test("midnight reset (UTC, fake clock)", () => {
+test("midnight reset (UTC, fake clock)", async () => {
   resetDaily();
   const d1 = Date.UTC(2026, 11, 17, 23, 59, 59);
-  assert.equal(takeDaily(DAILY_BUDGET_MICRO, undefined, d1), true);
-  assert.equal(takeDaily(1, undefined, d1), false);
-  assert.equal(takeDaily(1, undefined, d1 + 500), false);
-  assert.equal(takeDaily(1, undefined, d1 + 1000), true); // 00:00:00 UTC of the next day
+  assert.equal(await takeDaily(DAILY_BUDGET_MICRO, undefined, d1), true);
+  assert.equal(await takeDaily(1, undefined, d1), false);
+  assert.equal(await takeDaily(1, undefined, d1 + 500), false);
+  assert.equal(await takeDaily(1, undefined, d1 + 1000), true); // 00:00:00 UTC of the next day
   resetDaily();
 });
 
-test("a clock going backwards does not reset the spend; only the UTC day moving forward does", () => {
+test("a clock going backwards does not reset the spend; only the UTC day moving forward does", async () => {
   resetDaily();
   const d1 = Date.UTC(2026, 11, 17, 12);
-  assert.equal(takeDaily(DAILY_BUDGET_MICRO, undefined, d1), true);
-  assert.equal(takeDaily(1, undefined, d1 - 86_400_000), false); // yesterday on the clock: still full
-  assert.equal(takeDaily(1, undefined, d1), false); // back to today: the day key was kept
-  assert.equal(takeDaily(1, undefined, d1 + 86_400_000), true);
+  assert.equal(await takeDaily(DAILY_BUDGET_MICRO, undefined, d1), true);
+  assert.equal(await takeDaily(1, undefined, d1 - 86_400_000), false); // yesterday on the clock: still full
+  assert.equal(await takeDaily(1, undefined, d1), false); // back to today: the day key was kept
+  assert.equal(await takeDaily(1, undefined, d1 + 86_400_000), true);
   resetDaily();
 });
 
@@ -110,14 +110,28 @@ test("a replayed interview gets 409 interview_used with 0 sends, until its expir
   } finally { back(); resetUsed(); }
 });
 
+test("a feedback refused by the visitor's calls of the hour does not burn the interview; parallel replays still make one call", async () => {
+  const back = quiet();
+  try {
+    let sent = 0;
+    await withBedrock(async () => { sent++; return toolReply({ items: [] }); }, async () => {
+      const args = fbArgs("e".repeat(32), Date.now() + 1000);
+      await assert.rejects(giveFeedback({ ...args, take: async () => ({ ok: false, retryAfter: 60 }) }), { status: 429, code: "budget" });
+      const res = await Promise.allSettled([1, 2, 3].map(() => giveFeedback({ ...args, take: async () => ({ ok: true, retryAfter: 0 }) })));
+      assert.equal(res.filter((r) => r.status === "fulfilled").length, 1);
+      assert.equal(sent, 1);
+    });
+  } finally { back(); resetUsed(); }
+});
+
 test("a feedback refused by the daily budget sends nothing and does not burn the interview", async () => {
   const back = quiet();
   try {
     let sent = 0;
     await withBedrock(async () => { sent++; return toolReply({ items: [] }); }, async () => {
-      takeDaily(DAILY_BUDGET_MICRO);
+      await takeDaily(DAILY_BUDGET_MICRO);
       const now = Date.now();
-      await assert.rejects(giveFeedback(fbArgs("c".repeat(32), now + 1000, now)), { status: 503, code: "daily_limit" });
+      await assert.rejects(giveFeedback(fbArgs("c".repeat(32), now + 1000, now)), { status: 503, code: "feedback_daily_limit" });
       resetDaily();
       await giveFeedback(fbArgs("c".repeat(32), now + 1000, now));
       assert.equal(sent, 1);
@@ -136,12 +150,12 @@ test("score and match are refused up front with 503 daily_limit and 0 sends when
       const room = DAILY_BUDGET_MICRO;
       for (let i = 0; i < 2; i++) { // twice from the same IP: a refused request keeps no hourly slot
         resetDaily();
-        takeDaily(room - sw + 1); // one micro-dollar short for the score
+        await takeDaily(room - sw + 1); // one micro-dollar short for the score
         const s = await score(mk("api/score", SAMPLE_CV_TEXT_EN));
         assert.equal(s.status, 503);
         assert.equal((await s.json()).code, "daily_limit");
         resetDaily();
-        takeDaily(room - mw + 1); // one micro-dollar short for the match
+        await takeDaily(room - mw + 1); // one micro-dollar short for the match
         const m = await match(mk("api/match", SAMPLE_CV_TEXT_EN + MATCH_DELIMITER + SAMPLE_POSTING_EN));
         assert.equal(m.status, 503);
         assert.equal((await m.json()).code, "daily_limit");
@@ -157,8 +171,8 @@ test("routes: score and match answer 503 daily_limit in the CV language; the int
   try {
     const mk = (path: string, body: string) => new Request(`http://x/${path}`, { method: "POST", headers: { "content-type": "text/plain", "x-forwarded-for": `9.9.${path.length}.${body.length % 200}` }, body });
     await withBedrock(async () => toolReply({ items: [] }), async () => {
-    takeDaily(DAILY_BUDGET_MICRO - FEEDBACK_WORST_MICRO);
-    holdFeedback("d".repeat(32), Date.now() + 1000);
+    await takeDaily(DAILY_BUDGET_MICRO - FEEDBACK_WORST_MICRO);
+    await holdFeedback("d".repeat(32), Date.now() + 1000);
     const s = await score(mk("api/score", SAMPLE_CV_TEXT_EN));
     assert.equal(s.status, 503);
     const sj = await s.json();
@@ -204,51 +218,51 @@ test("STAR line: all four found, some found, none found", () => {
 // --- refund and per-interview feedback hold ---
 const CALL_COST = 10_000;
 
-test("refund math: actual cost = ceil(in x 0.30 + out x 2.50), refund = charge - actual, never below 0 or above the charge", () => {
+test("refund math: actual cost = ceil(in x 0.30 + out x 2.50), refund = charge - actual, never below 0 or above the charge", async () => {
   resetDaily();
   assert.equal(actualCost(1_000, 950), 2_675); // 300 + 2,375
   assert.equal(actualCost(1, 1), 3); // 0.3 + 2.5 = 2.8, rounded up
-  const c = chargeDaily(CALL_COST)!;
-  assert.equal(refundDaily(c, actualCost(1_000, 950)), CALL_COST - 2_675);
-  assert.equal(canAfford(DAILY_BUDGET_MICRO - 2_675), true);
-  assert.equal(canAfford(DAILY_BUDGET_MICRO - 2_675 + 1), false);
+  const c = (await chargeDaily(CALL_COST))!;
+  assert.equal(await refundDaily(c, actualCost(1_000, 950)), CALL_COST - 2_675);
+  assert.equal(await canAfford(DAILY_BUDGET_MICRO - 2_675), true);
+  assert.equal(await canAfford(DAILY_BUDGET_MICRO - 2_675 + 1), false);
   resetDaily();
-  const big = chargeDaily(CALL_COST)!;
-  assert.equal(refundDaily(big, CALL_COST * 5), -CALL_COST * 4); // real cost above the charge: the difference is booked
-  assert.equal(canAfford(DAILY_BUDGET_MICRO - CALL_COST * 5), true);
-  assert.equal(canAfford(DAILY_BUDGET_MICRO - CALL_COST * 5 + 1), false);
-  assert.equal(refundDaily(big, CALL_COST * 5), 0); // booked once
-  const over = chargeDaily(CALL_COST)!;
-  refundDaily(over, DAILY_BUDGET_MICRO * 2);
-  assert.equal(takeDaily(1), false); // past the budget: everything is refused
+  const big = (await chargeDaily(CALL_COST))!;
+  assert.equal(await refundDaily(big, CALL_COST * 5), -CALL_COST * 4); // real cost above the charge: the difference is booked
+  assert.equal(await canAfford(DAILY_BUDGET_MICRO - CALL_COST * 5), true);
+  assert.equal(await canAfford(DAILY_BUDGET_MICRO - CALL_COST * 5 + 1), false);
+  assert.equal(await refundDaily(big, CALL_COST * 5), 0); // booked once
+  const over = (await chargeDaily(CALL_COST))!;
+  await refundDaily(over, DAILY_BUDGET_MICRO * 2);
+  assert.equal(await takeDaily(1), false); // past the budget: everything is refused
   resetDaily();
-  const free = chargeDaily(CALL_COST)!;
-  assert.equal(refundDaily(free, 0), CALL_COST); // at most the whole charge
-  assert.equal(refundDaily(free, NaN), 0);
-  resetDaily();
-});
-
-test("a double refund of one charge is ignored", () => {
-  resetDaily();
-  const c = chargeDaily(CALL_COST)!;
-  assert.equal(refundDaily(c, 1_000), 9_000);
-  assert.equal(refundDaily(c, 0), 0);
-  assert.equal(refundDaily({ ...c }, 0), 0); // a copy of the charge is the same charge id
-  assert.equal(canAfford(DAILY_BUDGET_MICRO - 1_000), true);
-  assert.equal(canAfford(DAILY_BUDGET_MICRO - 1_000 + 1), false);
+  const free = (await chargeDaily(CALL_COST))!;
+  assert.equal(await refundDaily(free, 0), CALL_COST); // at most the whole charge
+  assert.equal(await refundDaily(free, NaN), 0);
   resetDaily();
 });
 
-test("a refund after midnight is a no-op for the new day; the same day still gets it", () => {
+test("a double refund of one charge is ignored", async () => {
+  resetDaily();
+  const c = (await chargeDaily(CALL_COST))!;
+  assert.equal(await refundDaily(c, 1_000), 9_000);
+  assert.equal(await refundDaily(c, 0), 0);
+  assert.equal(await refundDaily({ ...c }, 0), 0); // a copy of the charge is the same charge id
+  assert.equal(await canAfford(DAILY_BUDGET_MICRO - 1_000), true);
+  assert.equal(await canAfford(DAILY_BUDGET_MICRO - 1_000 + 1), false);
+  resetDaily();
+});
+
+test("a refund after midnight is a no-op for the new day; the same day still gets it", async () => {
   resetDaily();
   const d1 = Date.UTC(2026, 11, 17, 23, 59, 59);
-  const c = chargeDaily(CALL_COST, undefined, d1)!;
-  assert.equal(refundDaily(c, 0, d1 + 500), CALL_COST); // same UTC day: credited
-  const c2 = chargeDaily(CALL_COST, undefined, d1)!;
-  assert.equal(chargeDaily(DAILY_BUDGET_MICRO - 2 * CALL_COST, undefined, d1 + 1)!.cost > 0, true);
-  assert.equal(refundDaily(c2, 0, d1 + 1000), 0); // the call crossed midnight: the new day is not credited
-  assert.equal(canAfford(DAILY_BUDGET_MICRO, d1 + 1000), true); // new day starts at 0
-  assert.equal(canAfford(DAILY_BUDGET_MICRO + 1, d1 + 1000), false); // and was not credited beyond 0
+  const c = (await chargeDaily(CALL_COST, undefined, d1))!;
+  assert.equal(await refundDaily(c, 0, d1 + 500), CALL_COST); // same UTC day: credited
+  const c2 = (await chargeDaily(CALL_COST, undefined, d1))!;
+  assert.equal((await chargeDaily(DAILY_BUDGET_MICRO - 2 * CALL_COST, undefined, d1 + 1))!.cost > 0, true);
+  assert.equal(await refundDaily(c2, 0, d1 + 1000), 0); // the call crossed midnight: the new day is not credited
+  assert.equal(await canAfford(DAILY_BUDGET_MICRO, d1 + 1000), true); // new day starts at 0
+  assert.equal(await canAfford(DAILY_BUDGET_MICRO + 1, d1 + 1000), false); // and was not credited beyond 0
   resetDaily();
 });
 
@@ -258,21 +272,21 @@ test("converse refunds from res.usage; no usage or a failed call keeps the full 
     const c = (usage: unknown) => ({ ...toolReply({ ok: 1 }), usage });
     await withBedrock(async () => c({ inputTokens: 1_000, outputTokens: 950 }), async () => {
       await call();
-      assert.equal(canAfford(DAILY_BUDGET_MICRO - actualCost(1_000, 950)), true);
-      assert.equal(canAfford(DAILY_BUDGET_MICRO - actualCost(1_000, 950) + 1), false);
+      assert.equal(await canAfford(DAILY_BUDGET_MICRO - actualCost(1_000, 950)), true);
+      assert.equal(await canAfford(DAILY_BUDGET_MICRO - actualCost(1_000, 950) + 1), false);
     });
     await withBedrock(async () => c(undefined), async () => {
       await call();
-      assert.equal(canAfford(DAILY_BUDGET_MICRO - SMALL), true);
-      assert.equal(canAfford(DAILY_BUDGET_MICRO - SMALL + 1), false);
+      assert.equal(await canAfford(DAILY_BUDGET_MICRO - SMALL), true);
+      assert.equal(await canAfford(DAILY_BUDGET_MICRO - SMALL + 1), false);
     });
     await withBedrock(async () => c({ inputTokens: 5 }), async () => { // one count missing
       await call();
-      assert.equal(canAfford(DAILY_BUDGET_MICRO - SMALL + 1), false);
+      assert.equal(await canAfford(DAILY_BUDGET_MICRO - SMALL + 1), false);
     });
     await withBedrock(async () => { throw new Error("boom"); }, async () => {
       await assert.rejects(call());
-      assert.equal(canAfford(DAILY_BUDGET_MICRO - SMALL + 1), false);
+      assert.equal(await canAfford(DAILY_BUDGET_MICRO - SMALL + 1), false);
     });
   } finally { back(); resetDaily(); }
 });
@@ -298,28 +312,28 @@ test("90 parallel calls with refunds interleaved never pass the budget", async (
     assert.ok(res.filter((r) => r.status === "rejected").every((r) => (r as PromiseRejectedResult).reason.reason === "daily_limit"));
     const spent = real.reduce((t, c) => t + Math.min(c, each), 0); // a charge ends at min(real cost, charge)
     assert.ok(spent <= DAILY_BUDGET_MICRO);
-    assert.equal(canAfford(DAILY_BUDGET_MICRO - spent), true);
-    assert.equal(canAfford(DAILY_BUDGET_MICRO - spent + 1), false); // the counter equals charges minus refunds, exactly
+    assert.equal(await canAfford(DAILY_BUDGET_MICRO - spent), true);
+    assert.equal(await canAfford(DAILY_BUDGET_MICRO - spent + 1), false); // the counter equals charges minus refunds, exactly
   } finally { back(); resetDaily(); }
 });
 
-test("hold: taken before call 1, released when feedback is charged, on failure, and on expiry; it lowers what other calls can use", () => {
+test("hold: taken before call 1, released when feedback is charged, on failure, and on expiry; it lowers what other calls can use", async () => {
   resetDaily();
   const now = Date.now();
-  assert.equal(holdFeedback("h1", now + 1000, now), true);
-  assert.equal(canAfford(DAILY_BUDGET_MICRO - FEEDBACK_WORST_MICRO, now), true);
-  assert.equal(canAfford(DAILY_BUDGET_MICRO - FEEDBACK_WORST_MICRO + 1, now), false);
-  releaseHold("h1"); // call 1 failed
-  assert.equal(canAfford(DAILY_BUDGET_MICRO, now), true);
-  assert.equal(holdFeedback("h2", now + 1000, now), true);
-  const c = chargeDaily(FEEDBACK_WORST_MICRO, "h2", now)!; // feedback sent: the hold turns into the charge
+  assert.equal(await holdFeedback("h1", now + 1000, now), "held");
+  assert.equal(await canAfford(DAILY_BUDGET_MICRO - FEEDBACK_WORST_MICRO, now), true);
+  assert.equal(await canAfford(DAILY_BUDGET_MICRO - FEEDBACK_WORST_MICRO + 1, now), false);
+  await releaseHold("h1"); // call 1 failed
+  assert.equal(await canAfford(DAILY_BUDGET_MICRO, now), true);
+  assert.equal(await holdFeedback("h2", now + 1000, now), "held");
+  const c = (await chargeDaily(FEEDBACK_WORST_MICRO, "h2", now))!; // feedback sent: the hold turns into the charge
   assert.ok(c);
-  assert.equal(canAfford(DAILY_BUDGET_MICRO - FEEDBACK_WORST_MICRO, now), true);
-  assert.equal(canAfford(DAILY_BUDGET_MICRO - FEEDBACK_WORST_MICRO + 1, now), false); // not held twice
+  assert.equal(await canAfford(DAILY_BUDGET_MICRO - FEEDBACK_WORST_MICRO, now), true);
+  assert.equal(await canAfford(DAILY_BUDGET_MICRO - FEEDBACK_WORST_MICRO + 1, now), false); // not held twice
   resetDaily();
-  holdFeedback("h3", now + 1000, now);
-  assert.equal(canAfford(DAILY_BUDGET_MICRO, now + 999), false);
-  assert.equal(canAfford(DAILY_BUDGET_MICRO, now + 1000), true); // expired: pruned
+  await holdFeedback("h3", now + 1000, now);
+  assert.equal(await canAfford(DAILY_BUDGET_MICRO, now + 999), false);
+  assert.equal(await canAfford(DAILY_BUDGET_MICRO, now + 1000), true); // expired: pruned
   resetDaily();
 });
 
@@ -331,7 +345,7 @@ test("call 1 is refused 503 daily_limit when its hold does not fit, with 0 sends
       const now = Date.now();
       const a = { cv: "c", posting: "", lang: "en" as const, ctx: "x", secret: "s", now, take: () => ({ ok: true, retryAfter: 0 }) };
       // fill the budget with other calls, leaving less than one hold
-      takeDaily(DAILY_BUDGET_MICRO - FEEDBACK_WORST_MICRO + 1);
+      await takeDaily(DAILY_BUDGET_MICRO - FEEDBACK_WORST_MICRO + 1);
       await assert.rejects(createInterview(a), { status: 503, code: "daily_limit" });
       assert.equal(sent, 0);
       resetDaily();
@@ -343,7 +357,7 @@ test("call 1 is refused 503 daily_limit when its hold does not fit, with 0 sends
       }
       assert.ok(admitted >= 2 && admitted < 40);
       // other calls fill what is left; every held interview still gets its feedback
-      while (takeDaily(1_000)) { /* fill */ }
+      while (await takeDaily(1_000)) { /* fill */ }
       for (const id of ids) {
         const items = await giveFeedback({ ...fbArgs(id, now + 600_000, now) });
         assert.equal(items.length, 5);
@@ -352,14 +366,14 @@ test("call 1 is refused 503 daily_limit when its hold does not fit, with 0 sends
   } finally { back(); resetDaily(); resetUsed(); }
 });
 
-test("a held feedback is still sent after other calls cost more than the cap; nothing else is", () => {
+test("a held feedback is still sent after other calls cost more than the cap; nothing else is", async () => {
   resetDaily();
   const now = Date.now();
-  assert.equal(holdFeedback("late", now + 1000, now), true);
-  refundDaily(chargeDaily(1_000, undefined, now)!, DAILY_BUDGET_MICRO * 2, now);
-  assert.equal(holdFeedback("new", now + 1000, now), false); // no new interview
-  assert.equal(chargeDaily(1, undefined, now), null);
-  assert.ok(chargeDaily(FEEDBACK_WORST_MICRO, "late", now));
-  assert.equal(chargeDaily(1, "late", now), null); // the hold is used up: a retry is refused
+  assert.equal(await holdFeedback("late", now + 1000, now), "held");
+  await refundDaily((await chargeDaily(1_000, undefined, now))!, DAILY_BUDGET_MICRO * 2, now);
+  assert.equal(await holdFeedback("new", now + 1000, now), "full"); // no new interview
+  assert.equal(await chargeDaily(1, undefined, now), null);
+  assert.ok(await chargeDaily(FEEDBACK_WORST_MICRO, "late", now));
+  assert.equal(await chargeDaily(1, "late", now), null); // the hold is used up: a retry is refused
   resetDaily();
 });

@@ -1,9 +1,10 @@
 import { isIP } from "node:net";
+import { corrected, counted, visitorKey, write } from "./counters.ts";
 
-// The RATE_LIMIT override exists so the stability and guard scripts can run locally; production leaves it unset.
-export function rateLimit(): number {
+// The RATE_LIMIT override exists so the stability and guard scripts can run locally; production leaves it unset, and each route keeps its own `limit`.
+export function rateLimit(limit = 1): number {
   const n = Number(process.env.RATE_LIMIT);
-  return Number.isInteger(n) && n > 0 ? n : 1;
+  return Number.isInteger(n) && n > 0 ? n : limit;
 }
 export const RATE_WINDOW_MS = 3_600_000;
 export const RATE_MAX_KEYS = 10_000;
@@ -13,7 +14,39 @@ export const FAILED_MAX = 3;
 
 export type RateMap = Map<string, { start: number; count: number; failed: number }>;
 
-// shortcut: per-instance memory, best effort; the provider's daily spend cap is the hard limit, move to a shared store if instances multiply
+export interface Slot { allowed: boolean; retryAfter: number; giveBack: (paid: boolean) => Promise<void> }
+
+// Refusals of the last seconds: key -> until, and the `max` it was refused with. A visitor who insists costs no write, and cannot throttle the item to be counted in memory.
+const REFUSED_MS = 3000;
+const refused = new Map<string, { until: number; max: number }>();
+export const resetRefused = () => refused.clear();
+export const refusedSize = () => refused.size;
+function remember(k: string, max: number): false {
+  refused.delete(k); // so the oldest refusal stays first
+  if (refused.size >= RATE_MAX_KEYS) refused.delete(refused.keys().next().value as string);
+  refused.set(k, { until: performance.now() + REFUSED_MS, max });
+  return false;
+}
+
+/** Takes one of the visitor's `max` slots of the clock hour on `route`, counted once for all instances; `map` counts instead when the table is unset or fails.
+ *  `giveBack` returns the slot where it was taken: the request was refused or failed. `paid` = model calls were made, which count toward FAILED_MAX. */
+export const takeSlot = (route: string, map: RateMap, ip: string, now: number, max = rateLimit()): Promise<Slot> =>
+  counted(async () => {
+    const hour = Math.floor(now / RATE_WINDOW_MS);
+    const k = visitorKey(route, hour, ip), known = refused.get(k);
+    const ok = known && performance.now() < known.until && max <= known.max ? false : (await write(k, "SET #exp = :exp ADD #n :one",
+      "(attribute_not_exists(#n) OR #n < :max) AND (attribute_not_exists(#failed) OR #failed < :failures)",
+      { ":exp": (hour + 2) * 3600, ":one": 1, ":max": max, ":failures": Math.max(FAILED_MAX, max) })).ok || remember(k, max);
+    return {
+      allowed: ok, retryAfter: ok ? 0 : Math.ceil(((hour + 1) * RATE_WINDOW_MS - now) / 1000),
+      giveBack: async (paid) => {
+        await corrected(() => write(k, `ADD #n :back${paid ? ", #failed :one" : ""}`, "#n > :zero", { ":back": -1, ":zero": 0, ...(paid && { ":one": 1 }) }, false));
+        refused.delete(k);
+      },
+    };
+  }, () => ({ ...hit(map, ip, now, max), giveBack: async (paid) => release(map, ip, paid) }));
+
+// The count in this instance's memory, for local runs and for when the table fails.
 // Fixed window per IP. Returns seconds to wait when refused, else 0. A request takes its slot here (so parallel requests cannot all pass); `release` gives it back when no score was delivered.
 export function hit(map: RateMap, ip: string, now: number, max = rateLimit()): { allowed: boolean; retryAfter: number } {
   for (const [k, v] of map) {

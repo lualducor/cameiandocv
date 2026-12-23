@@ -3,7 +3,7 @@ import test from "node:test";
 import { DELETE, GET, POST } from "../app/api/score/route.ts";
 import { readFileSync } from "node:fs";
 import { toolReply, withBedrock } from "./helpers.ts";
-import { FAILED_MAX, RATE_MAX_KEYS, RATE_WINDOW_MS, clientIp, hit, release } from "../lib/score/rate-limit.ts";
+import { FAILED_MAX, RATE_MAX_KEYS, RATE_WINDOW_MS, clientIp, hit, rateLimit, release } from "../lib/score/rate-limit.ts";
 import type { RateMap } from "../lib/score/rate-limit.ts";
 
 test("1 allowed, the 2nd refused with Retry-After", () => {
@@ -84,12 +84,12 @@ test("expired entries are dropped when the map is touched", () => {
 const post = (ip: string, body: string, headers: Record<string, string> = {}) =>
   POST(new Request("http://x/api/score", { method: "POST", body, headers: { "x-forwarded-for": ip, ...headers } }));
 
-test("route: 429 on the 2nd delivered score, with the Spanish body and Retry-After", async () => {
-  await withBedrock(async () => GOOD, async () => assert.equal((await post("route-a", CV_OK)).status, 200));
+test("route: 429 on the 4th delivered score, with the Spanish body and Retry-After", async () => {
+  await withBedrock(async () => GOOD, async () => { for (let i = 0; i < 3; i++) assert.equal((await post("route-a", CV_OK)).status, 200); });
   const res = await post("route-a", CV_OK);
   assert.equal(res.status, 429);
   assert.ok(Number(res.headers.get("Retry-After")) > 0);
-  assert.deepEqual(await res.json(), { error: "Solo puedes hacer un análisis por hora. Vuelve en una hora.", retryAfter: 3600 });
+  assert.deepEqual(await res.json(), { error: "Solo puedes hacer tres análisis por hora. Vuelve en una hora.", retryAfter: 3600 });
 });
 
 test("route: content-length over 200 000 gives 413 without reading the body", async () => {
@@ -100,15 +100,17 @@ test("route: content-length over 200 000 gives 413 without reading the body", as
   assert.equal(read, false);
 });
 
-test("RATE_LIMIT env: a positive integer is used, anything else gives 1", () => {
+test("RATE_LIMIT env: a positive integer is used, anything else gives the limit of the route, 1 when it names none", () => {
   const prev = process.env.RATE_LIMIT;
   try {
     process.env.RATE_LIMIT = "3";
+    assert.equal(rateLimit(7), 3);
     const m: RateMap = new Map();
     for (let i = 0; i < 3; i++) assert.equal(hit(m, "env", 0).allowed, true);
     assert.equal(hit(m, "env", 0).allowed, false);
     for (const bad of ["0", "-2", "abc", "1.5", ""]) {
       process.env.RATE_LIMIT = bad;
+      assert.equal(rateLimit(3), 3);
       const k: RateMap = new Map();
       assert.equal(hit(k, "x", 0).allowed, true);
       assert.equal(hit(k, "x", 0).allowed, false, `RATE_LIMIT=${bad}`);
@@ -165,7 +167,7 @@ test("visitor IP: the bucket key for the headers the route tests send", () => {
 
 test("route: a content-type that is not text/plain gives 415, text/plain and none pass", async () => {
   for (const type of ["application/json", "multipart/form-data; boundary=x"]) {
-    const r = await post(`ct-a-${type}`, CV_OK, { "content-type": type }); // one key per request: limit is 1
+    const r = await post(`ct-a-${type}`, CV_OK, { "content-type": type }); // one key per request: limit is 3
     assert.equal(r.status, 415);
     assert.deepEqual(await r.json(), { error: "Envía el texto de la hoja de vida como texto plano." });
   }
@@ -179,7 +181,7 @@ test("route: under 200 characters after cleaning gives 400 and no model call; 20
   let calls = 0;
   await withBedrock(async () => { calls++; throw new Error("down"); }, async () => {
     const short = `${"a".repeat(150)}<b></b><!-- ${"c".repeat(300)} -->\u200B\u200B${"b".repeat(40)}`; // 190 visible characters
-    const r = await post("short-a", short); // each request below has its own key: limit is 1
+    const r = await post("short-a", short); // each request below has its own key: limit is 3
     assert.equal(r.status, 400);
     assert.deepEqual(await r.json(), { error: "El texto es muy corto para ser una hoja de vida. Revisa el archivo." });
     assert.equal(calls, 0);
@@ -217,10 +219,17 @@ test("route: refused inputs (400, 413, 415, 422) give the slot back, so a good u
   assert.equal((await withBedrock(async () => GOOD, () => post(ip, CV_OK))).status, 200);
 });
 
-test("route: a delivered score uses the hour; the next upload is 429", async () => {
+test("route: three delivered scores use the hour; the next upload is 429, and RATE_LIMIT still replaces the limit", async () => {
   const ip = "delivered";
-  assert.equal((await withBedrock(async () => GOOD, () => post(ip, CV_OK))).status, 200);
-  assert.equal((await post(ip, CV_OK)).status, 429);
+  const prev = process.env.RATE_LIMIT;
+  await withBedrock(async () => GOOD, async () => {
+    for (let i = 0; i < 3; i++) assert.equal((await post(ip, CV_OK)).status, 200);
+    assert.equal((await post(ip, CV_OK)).status, 429);
+    try {
+      process.env.RATE_LIMIT = "4";
+      assert.deepEqual([(await post(ip, CV_OK)).status, (await post(ip, CV_OK)).status], [200, 429]);
+    } finally { if (prev === undefined) delete process.env.RATE_LIMIT; else process.env.RATE_LIMIT = prev; }
+  });
   assert.equal((await post(ip, "")).status, 429); // refused inputs are not looked at once the hour is used
 });
 

@@ -3,7 +3,6 @@ import { JOBS_MAX, RERANK_ATTEMPT_MS, RERANK_RETRIES } from "./constants.ts";
 import { placeGrade } from "./place.ts";
 import type { Seeker } from "./query.ts";
 import type { Posting } from "./snapshot.ts";
-import { canAfford } from "../score/daily-cap.ts";
 import type { CvLang } from "../score/lang.ts";
 import { callCost, converse, unusable, withRetries } from "../score/model.ts";
 import { breakMarks } from "../score/text.ts";
@@ -80,8 +79,7 @@ export const rerankWorstCase = (cv: Seeker, pool: Posting[]): number =>
  *  `reserve`: what each attempt, the retry too, must leave in the daily budget. */
 export const rerank = (cv: Seeker, pool: Posting[], lang: CvLang, deadline: number, reserve: number): Promise<Posting[]> =>
   withRetries(async () => {
-    if (!canAfford(rerankWorstCase(cv, pool) + reserve)) throw unusable("daily_limit"); // checked and charged in one step: no await between
     const mark = newMark();
     return converse(SYSTEM, buildUser(cv, pool, mark), SCHEMA, (raw) => readAnswer(raw, cv, pool, mark), lang,
-      Math.min(deadline, Date.now() + RERANK_ATTEMPT_MS), DESCRIBE, "jobs", MAX_TOKENS, undefined, TOOL);
+      Math.min(deadline, Date.now() + RERANK_ATTEMPT_MS), DESCRIBE, "jobs", MAX_TOKENS, undefined, TOOL, reserve);
   }, deadline, RERANK_RETRIES);

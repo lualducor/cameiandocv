@@ -9,7 +9,7 @@ export type Criterion = {
 export type CvLang = "es" | "en";
 export type ScoreResult = { lang: CvLang; total: number; criteria: Criterion[]; error?: string };
 
-export type ScoreErrorKind = "network" | "unavailable" | "server" | "rate" | "language" | "daily";
+export type ScoreErrorKind = "network" | "unavailable" | "server" | "rate" | "language" | "daily" | "feedbackDaily" | "busy";
 export class ScoreError extends Error {
   // retryAfter: seconds from the Retry-After header of a 429, null when the header is missing or not a number
   constructor(public kind: ScoreErrorKind, message?: string, public retryAfter: number | null = null, public lang: string | null = null) {

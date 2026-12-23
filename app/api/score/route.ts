@@ -4,12 +4,13 @@ import { dailyResponse, errorResponse, errorText } from "../../../lib/score/erro
 import { detectLang } from "../../../lib/score/lang.ts";
 import { canAfford } from "../../../lib/score/daily-cap.ts";
 import { ScoreError, callModel, scoreWorstCase } from "../../../lib/score/model.ts";
-import { clientIp, hit, release } from "../../../lib/score/rate-limit.ts";
+import { clientIp, rateLimit, takeSlot } from "../../../lib/score/rate-limit.ts";
 import type { RateMap } from "../../../lib/score/rate-limit.ts";
 import { scoreCv } from "../../../lib/score/score.ts";
 import { prepare } from "../../../lib/score/text.ts";
 
-const ERROR_RATE = "Solo puedes hacer un análisis por hora. Vuelve en una hora.";
+const ERROR_RATE = "Solo puedes hacer tres análisis por hora. Vuelve en una hora.";
+const SCORES_PER_HOUR = 3; // delivered scores per visitor per hour; the visitor texts say three. Many people can share one address
 const visits: RateMap = new Map();
 
 /** Only a delivered score keeps the visitor's slot; `paid` is set once model calls start. */
@@ -25,7 +26,7 @@ async function answer(request: Request, state: { paid: boolean }): Promise<Respo
   const lang = detectLang(prepared); // by code, no model call
   if (prepared.trim().length < MIN_CHARS) return errorResponse("short", 400, lang);
   if (!lang) return Response.json({ error: ERROR_LANG, code: "unsupported_language" }, { status: 422 });
-  if (!canAfford(scoreWorstCase(prepared, lang))) return dailyResponse(lang); // refused up front: no partial spend, the visitor's slot comes back
+  if (!await canAfford(scoreWorstCase(prepared, lang))) return dailyResponse(lang); // refused up front: no partial spend, the visitor's slot comes back
   state.paid = true;
   try {
     return Response.json(await scoreCv(text, { callModel, lang }));
@@ -38,11 +39,11 @@ async function answer(request: Request, state: { paid: boolean }): Promise<Respo
 }
 
 async function score(request: Request, ip: string): Promise<Response> {
-  const rate = hit(visits, ip, Date.now()); // takes the slot first, so parallel requests cannot all pass
+  const rate = await takeSlot("score", visits, ip, Date.now(), rateLimit(SCORES_PER_HOUR)); // takes the slot first, so parallel requests cannot all pass
   if (!rate.allowed) return Response.json({ error: ERROR_RATE, retryAfter: rate.retryAfter }, { status: 429, headers: { "Retry-After": String(rate.retryAfter) } });
   const state = { paid: false };
   const res = await answer(request, state);
-  if (!res.ok) release(visits, ip, state.paid); // refused (400, 413, 415, 422) or failed (502): no score was delivered
+  if (!res.ok) await rate.giveBack(state.paid); // refused (400, 413, 415, 422) or failed (502): no score was delivered
   return res;
 }
 

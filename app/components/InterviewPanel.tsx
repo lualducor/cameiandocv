@@ -215,7 +215,7 @@ export default function InterviewPanel({ cv, t, ui, onAnnounce, pick }: { cv: st
           </div>
         </form>
       )}
-      {problem && <ProblemCard heading="h2" p={problem} t={t} onSample={showExample} onRetry={() => setProblem(null)} onFile={() => {}} />}
+      {problem && <ProblemCard what="interview" heading="h2" p={problem} t={t} onSample={showExample} onRetry={() => setProblem(null)} onFile={() => {}} />}
       {phase === "nofeedback" && <div className="actions sm"><button type="button" className="btn btn-secondary" onClick={reset}>{i.restart}</button></div>}
       {phase === "done" && <Feedback items={shownItems} qs={qs} answers={given} t={ti} lang={live} headingRef={heading} />}
       {phase === "done" && stored && <span className="small">{i.stored}</span>}

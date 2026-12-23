@@ -108,7 +108,7 @@ test("result: correction marks, hidden identical fix, quoted sentences, checkbox
 });
 
 test("after a 429 on an upload, the sample button still shows the stored result", async ({ page }) => {
-  await mock(page, (r) => r.fulfill({ status: 429, headers: { "retry-after": "2520" }, json: { error: "Solo puedes hacer un análisis por hora. Vuelve en una hora." } }));
+  await mock(page, (r) => r.fulfill({ status: 429, headers: { "retry-after": "2520" }, json: { error: "Solo puedes hacer tres análisis por hora. Vuelve en una hora." } }));
   await page.goto("/");
   await page.locator("#cv-file").setInputFiles(fixture("cv-ficticio.docx"));
   await expect(page.locator(".state-card[role=alert]")).toContainText("You can try again in 42 minutes");
@@ -122,7 +122,7 @@ const COPY = {
   network: "Check your internet",
 };
 const cases: [string, Handler, string][] = [
-  ["429 without retry-after", (r) => r.fulfill({ status: 429, json: { error: "Solo puedes hacer un análisis por hora. Vuelve en una hora." } }), COPY.rate],
+  ["429 without retry-after", (r) => r.fulfill({ status: 429, json: { error: "Solo puedes hacer tres análisis por hora. Vuelve en una hora." } }), COPY.rate],
   ["503", (r) => r.fulfill({ status: 503, json: { error: "Servicio no configurado." } }), COPY.unavailable],
   ["502", (r) => r.fulfill({ status: 502, json: { error: "Falla del modelo." } }), COPY.unavailable],
   ["aborted request", (r) => r.abort(), COPY.network],

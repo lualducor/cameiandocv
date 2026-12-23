@@ -24,3 +24,11 @@ export function errorResponse(key: ErrorKey, status: number, lang: CvLang | null
 /** 503 with `code: "daily_limit"`: the site-wide daily call limit is reached. The page words its own card from the code. */
 export const dailyResponse = (lang: CvLang | null): Response =>
   Response.json({ error: errorText("daily", lang), code: "daily_limit" }, { status: 503, headers: { "Content-Language": lang ?? "es" } });
+
+/** Short code of an AWS SDK error for the server log. */
+export function reasonOf(e: unknown): string {
+  const name = e instanceof Error ? e.name : "";
+  if (name === "TimeoutError" || name === "AbortError") return "timeout";
+  if (/^[A-Za-z]{1,40}$/.test(name) && name !== "Error") return name.slice(0, 40); // AWS error class, e.g. CredentialsProviderError, ThrottlingException
+  return "network";
+}

@@ -4,7 +4,7 @@ import { dailyResponse, errorResponse, errorText } from "../../../lib/score/erro
 import { detectLang } from "../../../lib/score/lang.ts";
 import { canAfford } from "../../../lib/score/daily-cap.ts";
 import { ScoreError } from "../../../lib/score/model.ts";
-import { clientIp, hit, release } from "../../../lib/score/rate-limit.ts";
+import { clientIp, takeSlot } from "../../../lib/score/rate-limit.ts";
 import type { RateMap } from "../../../lib/score/rate-limit.ts";
 import { prepare } from "../../../lib/score/text.ts";
 import { ERROR_FORMAT, MATCH_DELIMITER } from "../../../lib/match/constants.ts";
@@ -35,7 +35,7 @@ async function answer(request: Request, state: { paid: boolean }): Promise<Respo
   const lang = detectLang(cv); // only the CV's language matters: the posting needs no language of its own
   if (cv.trim().length < MIN_CHARS || posting.trim().length < MIN_CHARS) return errorResponse("short", 400, known);
   if (!lang) return Response.json({ error: ERROR_LANG, code: "unsupported_language" }, { status: 422 });
-  if (!canAfford(matchWorstCase(cv, posting, lang))) return dailyResponse(lang); // refused up front: no partial spend, the visitor's slot comes back
+  if (!await canAfford(matchWorstCase(cv, posting, lang))) return dailyResponse(lang); // refused up front: no partial spend, the visitor's slot comes back
   state.paid = true;
   try {
     return Response.json(await matchCv(cv, posting, { extract: extractRequirements, find: findInCv, lang }));
@@ -47,14 +47,14 @@ async function answer(request: Request, state: { paid: boolean }): Promise<Respo
 }
 
 async function match(request: Request, ip: string): Promise<Response> {
-  const rate = hit(matches, ip, Date.now(), MATCHES_PER_HOUR); // takes the slot first, so parallel requests cannot all pass
+  const rate = await takeSlot("match", matches, ip, Date.now(), MATCHES_PER_HOUR); // takes the slot first, so parallel requests cannot all pass
   if (!rate.allowed) {
     const lang = bodyLang((await readCapped(request))?.split(MATCH_DELIMITER)[0] ?? ""); // the language of the CV, when the body says it
     return Response.json({ error: ERROR_RATE[lang], retryAfter: rate.retryAfter }, { status: 429, headers: { "Retry-After": String(rate.retryAfter), "Content-Language": lang } });
   }
   const state = { paid: false };
   const res = await answer(request, state);
-  if (!res.ok) release(matches, ip, state.paid); // refused (400, 413, 415, 422) or failed (502): no match was delivered
+  if (!res.ok) await rate.giveBack(state.paid); // refused (400, 413, 415, 422) or failed (502): no match was delivered
   return res;
 }
 

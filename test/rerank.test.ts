@@ -61,7 +61,7 @@ let visitors = 0;
 async function search(body: object = {}, ip = `10.9.0.${visitors++}`) {
   const res = await POST(new Request("http://x/api/jobs", { method: "POST", body: JSON.stringify({ cv: CV, ...body }), headers: { "x-forwarded-for": ip, "content-type": "application/json" } }));
   assert.equal(res.status, 200);
-  return await res.json() as { role: string; graded: boolean; remoteOnly: boolean; jobs: Posting[] };
+  return await res.json() as { role: string; graded: boolean; remoteOnly: boolean; vectors: boolean; jobs: Posting[] };
 }
 const run = <T>(m: ReturnType<typeof models>, f: () => Promise<T>) => quiet(() => withBedrock(m.send, f));
 const named = (e: string) => Object.assign(new Error("x"), { name: e });
@@ -93,7 +93,7 @@ test("vectors: missing, cut, of another version or of another snapshot are not u
     setVectorsSource(source);
     const m = models();
     const r = await run(m, () => search());
-    assert.deepEqual([m.sent.titan.length, m.sent.nova.length, r.graded, r.jobs.length], [0, 1, true, 5]);
+    assert.deepEqual([m.sent.titan.length, m.sent.nova.length, r.graded, r.jobs.length, r.vectors], [0, 1, true, 5, false]);
   }
 });
 
@@ -115,7 +115,8 @@ test("route: one vector call and one graded call with the masked CV; the code or
   assert.equal(user.match(/<<POSTING p\d+:/g)!.length, 20);
   assert.ok(r.graded);
   assert.deepEqual(r.jobs.map((j) => j.title), [titleOf(user, 8), titleOf(user, 3), titleOf(user, 5)]); // fewer than 5
-  assert.deepEqual(Object.keys(r).sort(), ["date", "graded", "jobs", "remoteOnly", "role"]);
+  assert.deepEqual(Object.keys(r).sort(), ["date", "graded", "jobs", "remoteOnly", "role", "vectors"]);
+  assert.equal(r.vectors, true);
 });
 
 test("route: a typed role replaces the CV's in the vector, the words and the model's text, masked", async () => {
@@ -170,7 +171,7 @@ test("fallbacks: Titan failing leaves the word candidates, still graded; both fa
   for (const titan of [() => { throw named("AccessDeniedException"); }, () => [1, 2], () => Array<number>(512).fill(NaN)]) {
     const m = models({ titan });
     const r = await run(m, () => search());
-    assert.deepEqual([r.graded, r.jobs.length, m.sent.titan.length], [true, 5, 1]);
+    assert.deepEqual([r.graded, r.jobs.length, m.sent.titan.length, r.vectors], [true, 5, 1, false]);
   }
   const down = models({ titan: () => { throw named("TimeoutError"); }, nova: () => { throw named("TimeoutError"); } });
   const r = await run(down, () => search());
@@ -210,9 +211,9 @@ test("limits: 3 graded searches an hour per visitor and 30 a day in all; past th
   assert.equal(m.sent.nova.length, 30);
   await run(m, async () => { // a fresh day count
     const day = Date.now();
-    for (let i = 0; i < 30; i++) assert.ok(takeRerank(day));
-    assert.equal(takeRerank(day), false);
-    assert.equal(takeRerank(day + 86_400_000), true);
+    for (let i = 0; i < 30; i++) assert.ok(await takeRerank(day));
+    assert.equal(await takeRerank(day), false);
+    assert.equal(await takeRerank(day + 86_400_000), true);
   });
 });
 
@@ -220,13 +221,13 @@ test("limits: no graded search when the rest of the budget would not pay for a s
   serve();
   const m = models();
   await run(m, async () => {
-    chargeDaily(DAILY_BUDGET_MICRO - 60_000);
+    await chargeDaily(DAILY_BUDGET_MICRO - 60_000);
     const r = await search();
-    assert.deepEqual([r.graded, r.jobs.length, m.sent.titan.length, m.sent.nova.length], [false, 5, 0, 0]);
-    assert.ok(canAfford(60_000));
+    assert.deepEqual([r.graded, r.jobs.length, m.sent.titan.length, m.sent.nova.length, r.vectors], [false, 5, 0, 0, false]);
+    assert.ok(await canAfford(60_000));
   });
   await run(m, async () => {
-    chargeDaily(DAILY_BUDGET_MICRO);
+    await chargeDaily(DAILY_BUDGET_MICRO);
     assert.equal((await search()).jobs.length, 5);
     assert.equal(m.sent.titan.length, 0);
   });
@@ -237,20 +238,20 @@ test("limits: parallel searches with a hanging Nova, retries included, leave the
   const cv = `${CV}\n${"Atendí clientes y cerré ventas en la tienda. ".repeat(700)}`.slice(0, 29_900);
   const m = models({ nova: () => { throw named("TimeoutError"); } }); // no answer, so the charge is never given back
   await run(m, async () => {
-    chargeDaily(200_000);
+    await chargeDaily(200_000);
     const all = await Promise.all(Array.from({ length: 30 }, (_, i) => search({ cv }, `10.7.0.${i % 10}`)));
     assert.ok(all.every((r) => r.jobs.length === 5 && !r.graded));
     assert.ok(m.sent.nova.length > 10); // the budget, not the daily count, stopped them
     assert.ok(m.sent.nova.length < 60);
-    assert.ok(canAfford(scoreWorstCase("x".repeat(30_000), "es")));
+    assert.ok(await canAfford(scoreWorstCase("x".repeat(30_000), "es")));
   });
   const last = models({ nova: () => { throw named("TimeoutError"); } });
   await run(last, async () => {
     const reserve = scoreWorstCase("x".repeat(30_000), "es");
-    chargeDaily(DAILY_BUDGET_MICRO - reserve - Math.ceil(1.5 * rerankWorstCase(me, pool))); // room for one attempt, not for its retry
+    await chargeDaily(DAILY_BUDGET_MICRO - reserve - Math.ceil(1.5 * rerankWorstCase(me, pool))); // room for one attempt, not for its retry
     await assert.rejects(rerank(me, pool, "es", Date.now() + 10_000, reserve));
     assert.equal(last.sent.nova.length, 1);
-    assert.ok(canAfford(reserve));
+    assert.ok(await canAfford(reserve));
   });
 });
 
@@ -307,7 +308,7 @@ test("every paid call of a search is booked at its real cost", async () => {
   await run(models({ nova: (_, call) => (call === 1 ? [] : twenty()) }), async () => {
     await search();
     const left = DAILY_BUDGET_MICRO - embedCost(100) - 2 * actualCost(7000, 600);
-    assert.deepEqual([canAfford(left), canAfford(left + 1)], [true, false]);
+    assert.deepEqual([await canAfford(left), await canAfford(left + 1)], [true, false]);
   });
 });
 

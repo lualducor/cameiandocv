@@ -2,9 +2,9 @@ import { ERROR_LANG, MAX_CHARS, MIN_CHARS } from "../../../lib/score/constants.t
 import { MAX_BODY_BYTES, readCapped } from "../../../lib/score/body.ts";
 import { errorResponse } from "../../../lib/score/errors.ts";
 import { detectLang } from "../../../lib/score/lang.ts";
-import { canAfford, takeRerank, worstEmbedCost } from "../../../lib/score/daily-cap.ts";
+import { canAfford, takeRerank } from "../../../lib/score/daily-cap.ts";
 import { embed, scoreWorstCase } from "../../../lib/score/model.ts";
-import { clientIp, hit } from "../../../lib/score/rate-limit.ts";
+import { clientIp, takeSlot } from "../../../lib/score/rate-limit.ts";
 import type { RateMap } from "../../../lib/score/rate-limit.ts";
 import { prepare } from "../../../lib/score/text.ts";
 import {
@@ -40,7 +40,7 @@ function parseBody(body: string): { cv: string; role?: string } | null {
 
 export async function POST(request: Request) {
   const ip = clientIp(request.headers);
-  const rate = hit(searches, ip, Date.now(), JOBS_PER_HOUR);
+  const rate = await takeSlot("jobs", searches, ip, Date.now(), JOBS_PER_HOUR);
   if (!rate.allowed) {
     return Response.json({ error: ERROR_RATE, retryAfter: rate.retryAfter }, { status: 429, headers: { "Retry-After": String(rate.retryAfter), "Content-Language": "en, es" } });
   }
@@ -73,10 +73,11 @@ export async function POST(request: Request) {
   const reserve = scoreWorstCase("x".repeat(MAX_CHARS), lang); // every model call here leaves the day's budget a score of the longest CV
   const vectors = loadVectors(snap);
   const wanted = (role ?? cv).slice(0, EMBED_CHARS).toWellFormed();
-  const vector = vectors && canAfford(worstEmbedCost(wanted.length) + reserve) ? await embed(wanted, start + EMBED_TIMEOUT_MS).catch(() => null) : null;
-  const pool = candidates(seeker, snap, vectors && vector && nearest(vector, vectors, snap));
-  const allowed = pool.length > 0 && canAfford(rerankWorstCase(seeker, pool) + reserve) // before a slot is taken; `rerank` checks again
-    && hit(reranks, ip, start, RERANKS_PER_HOUR).allowed && takeRerank();
+  const vector = vectors ? await embed(wanted, start + EMBED_TIMEOUT_MS, reserve).catch(() => null) : null;
+  const near = vectors && vector && nearest(vector, vectors, snap);
+  const pool = candidates(seeker, snap, near);
+  const allowed = pool.length > 0 && await canAfford(rerankWorstCase(seeker, pool) + reserve) // before a slot is taken; each charge checks again
+    && (await takeSlot("jobs-graded", reranks, ip, start, RERANKS_PER_HOUR)).allowed && await takeRerank();
   const graded = allowed ? await rerank(seeker, pool, lang, start + SEARCH_DEADLINE_MS, reserve).catch(() => null) : null;
   // posting text comes from outside sites: e-mails, phones and markup are removed before it leaves
   const jobs = (graded ?? pool).slice(0, JOBS_MAX).map((p) => ({
@@ -87,6 +88,7 @@ export async function POST(request: Request) {
   return Response.json({
     date: snap.snapshot_date, role: role ?? roles.find((r) => showsAsRole(r, snap)) ?? "", graded: graded !== null,
     remoteOnly: graded !== null && seeker.abroad, // the grading dropped every job that is not remote
+    vectors: near !== null, // the embedding of this search took part in the candidates; the daily refresh reads it, the page does not
     jobs,
   });
 }

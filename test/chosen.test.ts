@@ -125,7 +125,7 @@ test("the request carries maxTokens and an abort signal for the timeout", async 
 });
 
 test("30 000 character limit: 30 000 passes the check, 30 001 gets 413", async () => {
-  let n = 0; // distinct visitor key per request: the default limit is 1 per hour
+  let n = 0; // distinct visitor key per request: the default limit is 3 per hour
   const req = (t: string) => new Request("http://x/api/score", { method: "POST", body: t, headers: { "x-forwarded-for": `chosen-${n++}` } });
   assert.equal((await POST(req("a".repeat(30001)))).status, 413);
   const down = async () => { throw Object.assign(new Error("down"), { name: "CredentialsProviderError" }); }; // never reach the network

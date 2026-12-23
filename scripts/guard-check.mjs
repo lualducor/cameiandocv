@@ -1,6 +1,6 @@
 // Checks the oversize and rate-limit guards on SCORE_URL, on the match route, the interview route and the jobs route next to it; never prints CV text.
 // Needs a fresh server with the default limit (RATE_LIMIT unset) and, for the interview route, INTERVIEW_SECRET set (a dummy value is enough locally).
-// With credentials this makes one scored request (3 model calls), up to 3 matches (4 calls each) up to 3 interview calls and 9 job searches (a vector call each, 3 of them graded by the model); without, up to 3 failing ones of each, and no model call.
+// With credentials this makes 3 scored requests (3 model calls each), up to 3 matches (4 calls each), up to 3 interview calls and 9 job searches (a vector call each, 3 of them graded by the model); without, up to 3 failing ones of each, and no model call.
 const url = process.env.SCORE_URL;
 if (!url) {
   console.error("Set SCORE_URL, for example http://localhost:3000/api/score");
@@ -12,7 +12,7 @@ const big = await post("a".repeat(40000));
 const oversize = big.status === 413;
 if (oversize) console.log("oversize refused");
 
-// A refused input must not use the hour; a valid CV then runs until the 429 (after a delivered score, or after 3 failures that made model calls).
+// A refused input must not use the hour; a valid CV then runs until the 429 (after 3 delivered scores, or after 3 failures that made model calls).
 const cv = `MARCADOR-GUARDA-7F3A ${"Ana Prueba, analista de datos ficticia, con experiencia en la preparación de los reportes de ventas para la empresa y el equipo. ".repeat(3)}`;
 const short = (await post("muy corto")).status; // 400, gives the slot back
 const statuses = [];

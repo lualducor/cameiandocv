@@ -11,6 +11,7 @@ export const MAX_ANSWER_CHARS = 1500;
 export const MAX_TRANSCRIPT_CHARS = 12000; // questions and answers together
 export const MAX_FEEDBACK_CHARS = 300; // each text of the feedback
 export const EXPIRY_MS = 60 * 60_000; // five written answers can take longer than 30 minutes
+export const HOLD_MS = 20 * 60_000; // how long the day's budget keeps room for the feedback; a later one is an ordinary charge, refused when the day has no room
 export const CALLS_PER_HOUR = 3; // model calls per visitor per hour: questions, the one retry, feedback
 export const FEEDBACK_MAX_TOKENS = 6000; // five items and four STAR parts need about 2,500 at most; the rest is headroom against a cut-off answer
 export const MIN_SECRET_BYTES = 32;
@@ -67,7 +68,7 @@ export const NOTE_NO_QUOTE: Record<CvLang, string> = {
   es: "No pudimos citar esta respuesta; prueba con una más larga.",
 };
 
-export type ErrorCode = "invalid_transcript" | "answer_too_long" | "transcript_too_long" | "format" | "empty" | "short" | "long" | "type" | "rate" | "budget" | "model" | "feedback_unavailable" | "secret" | "daily_limit" | "interview_used";
+export type ErrorCode = "invalid_transcript" | "answer_too_long" | "transcript_too_long" | "format" | "empty" | "short" | "long" | "type" | "rate" | "budget" | "model" | "feedback_unavailable" | "secret" | "daily_limit" | "feedback_daily_limit" | "busy" | "interview_used";
 export const ERRORS: Record<ErrorCode, Record<CvLang, string>> = {
   invalid_transcript: { en: "This interview can no longer be used: it expired or was changed. Start a new one.", es: "Esta entrevista ya no se puede usar: venció o fue modificada. Empieza una nueva." },
   answer_too_long: { en: `Each answer can have at most ${MAX_ANSWER_CHARS} characters.`, es: `Cada respuesta puede tener como máximo ${MAX_ANSWER_CHARS} caracteres.` },
@@ -83,5 +84,7 @@ export const ERRORS: Record<ErrorCode, Record<CvLang, string>> = {
   feedback_unavailable: { en: "Feedback is not available right now. Your questions and answers are still on this page.", es: "La retroalimentación no está disponible ahora. Tus preguntas y respuestas siguen en esta página." },
   interview_used: { en: "The feedback of this interview was already requested. Start a new interview.", es: "Ya se pidió la retroalimentación de esta entrevista. Empieza una nueva." },
   daily_limit: { en: "The service reached its daily limit of analyses today. Come back tomorrow; meanwhile you can see the examples.", es: "Hoy se alcanzó el límite diario de análisis del servicio. Vuelve mañana; mientras tanto puedes ver los ejemplos." },
+  feedback_daily_limit: { en: "The service reached its daily limit, so there is no feedback for this interview. Your questions and answers are still on this page.", es: "El servicio alcanzó su límite diario, así que no hay retroalimentación para esta entrevista. Tus preguntas y respuestas siguen en esta página." },
+  busy: { en: "Too many interviews are open right now. Try again later; meanwhile you can see the example.", es: "Hay demasiadas entrevistas abiertas en este momento. Intenta más tarde; mientras tanto puedes ver el ejemplo." },
   secret: { en: "The interview is not available right now.", es: "La entrevista no está disponible en este momento." },
 };

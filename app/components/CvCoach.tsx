@@ -109,7 +109,7 @@ export default function CvCoach() {
         <main id="main" tabIndex={-1}>
           {st.s === "empty" && <Start t={t} ui={lang} onSample={showSample} onFile={onFile} />}
           {busy && <Loading t={t} reading={st.s === "reading"} />}
-          {st.s === "problem" && <ProblemCard p={st.p} t={t} onSample={showSample} onRetry={() => home()} onFile={onFile} />}
+          {st.s === "problem" && <ProblemCard what="score" p={st.p} t={t} onSample={showSample} onRetry={() => home()} onFile={onFile} />}
           {result && <Result key={result.stored ? `sample-${lang}` : "live"} r={result.stored ? SAMPLES[lang].result : result.r} stored={result.stored} t={t} ui={lang} headingRef={heading} />}
           {result && <JobsPanel key={result.stored ? `jobs-sample-${lang}` : "jobs-live"} cv={result.stored ? SAMPLES[lang].cv : (result.cv ?? "")} stored={result.stored} t={t} ui={lang} onPick={choose} />}
           {result && <MatchPanel key={result.stored ? `match-sample-${lang}` : "match-live"} pick={pick?.to === "match" ? pick : null} cv={result.stored ? SAMPLES[lang].cv : (result.cv ?? "")} t={t} ui={lang} onAnnounce={setAnnounce} />}
