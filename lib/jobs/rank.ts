@@ -1,6 +1,7 @@
 import { termKey } from "../score/text.ts";
-import { CITY_BOOST, MIN_ROLE_TITLES, ROLE_PAIRS, SENIORITY } from "./constants.ts";
-import type { CvQuery } from "./query.ts";
+import { MAX_ROLE_CHARS, MIN_ROLE_TITLES, POOL, ROLE_PAIRS, SENIORITY } from "./constants.ts";
+import { placeFirst } from "./place.ts";
+import type { CvQuery, Seeker } from "./query.ts";
 import type { Posting, Snapshot } from "./snapshot.ts";
 
 /** `termKey` plus gender: "asesora" equals "asesor", "clientes" equals "cliente". */
@@ -15,23 +16,45 @@ for (const [en, es] of ROLE_PAIRS) {
 const alternatives = (term: string): string[] => [...new Set([term, ...(PAIRS.get(term) ?? [])])];
 const SENIOR = new Set(SENIORITY.flatMap(terms));
 
-interface Index { titles: Set<string>[]; counts: Map<string, number>; places: Set<string> }
+// function words that `termKey` keeps
+const STOP = new Set(terms("como mas muy ya se mi mis nos es son ser esta este estos estas sobre entre sin desde hasta " +
+  "is are was were be by from as into over per at our we you your their this that will can not no if it its"));
+const tokens = (s: string) => terms(s).filter((t) => !STOP.has(t));
+
+const K1 = 1.2, B = 0.75, TITLE_WEIGHT = 3, ROLE_WEIGHT = 3;
+const RRF_K = 60; // reciprocal rank fusion: Cormack, Clarke and Buettcher, SIGIR 2009
+const DEPTH = 100; // candidates each list hands on
+
+/** `counts`: titles that hold a word. `lists`: word -> [posting, weighted frequency], so a query reads only the postings that hold its words. */
+interface Index { counts: Map<string, number>; places: Set<string>; lists: Map<string, [number, number][]>; lengths: number[]; average: number }
 const indexes = new WeakMap<Snapshot, Index>();
-// Titles and locations only: the texts of the whole list are never indexed.
 function indexOf(snap: Snapshot): Index {
   let index = indexes.get(snap);
   if (index) return index;
-  const titles = snap.postings.map((p) => new Set(terms(p.title)));
-  const counts = new Map<string, number>();
-  for (const set of titles) for (const t of set) counts.set(t, (counts.get(t) ?? 0) + 1);
-  index = { titles, counts, places: new Set(snap.postings.flatMap((p) => terms(p.location))) };
+  const counts: Index["counts"] = new Map(), lists: Index["lists"] = new Map(), lengths: number[] = [];
+  snap.postings.forEach((p, d) => {
+    for (const t of new Set(terms(p.title))) counts.set(t, (counts.get(t) ?? 0) + 1);
+    const freq = new Map<string, number>();
+    let length = 0;
+    for (const [list, weight] of [[tokens(p.title), TITLE_WEIGHT], [tokens(p.text), 1]] as const) {
+      for (const t of list) freq.set(t, (freq.get(t) ?? 0) + weight);
+      length += list.length * weight;
+    }
+    lengths.push(length);
+    for (const [t, f] of freq) {
+      const list = lists.get(t);
+      if (list) list.push([d, f]);
+      else lists.set(t, [[d, f]]);
+    }
+  });
+  index = { counts, places: new Set(snap.postings.flatMap((p) => terms(p.location))), lists, lengths, average: lengths.reduce((a, b) => a + b, 0) / (lengths.length || 1) };
   indexes.set(snap, index);
   return index;
 }
 
 const roleTerms = (role: string): string[] => [...new Set(terms(role).filter((t) => !SENIOR.has(t)))];
 
-/** The roles the CV names, as far as this list of jobs can tell: none means "ask". */
+/** The roles the CV names, as far as this list of jobs can tell: none means the whole text is searched. */
 export function rolesOf(query: CvQuery, snap: Snapshot): string[] {
   const { counts, places } = indexOf(snap);
   const isJobWord = (t: string) => t.length > 2 && alternatives(t).some((a) => !places.has(a) && (counts.get(a) ?? 0) >= MIN_ROLE_TITLES);
@@ -45,69 +68,45 @@ export function rolesOf(query: CvQuery, snap: Snapshot): string[] {
     .map((f) => f.role);
 }
 
-const K1 = 1.2, B = 0.75, TITLE_WEIGHT = 3, ROLE_WEIGHT = 3;
-const folded = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
+/** Whether a role of the CV can be shown in the role box: it starts with a word that some title holds ("Cajera"), as a sentence does not ("Busco una oportunidad"). For display only. */
+export function showsAsRole(role: string, snap: Snapshot): boolean {
+  const [first] = roleTerms(role);
+  return role.length <= MAX_ROLE_CHARS && first !== undefined && alternatives(first).some((a) => indexOf(snap).counts.has(a));
+}
 
-/** Best first, at most `limit`. The one seam a later ranking method replaces. */
-export function rank(roles: string[], skills: string[], city: string | null, snap: Snapshot, limit: number): Posting[] {
-  const { titles } = indexOf(snap);
-  const n = snap.postings.length;
-  const idfs = new Map<string, number>();
-  const idf = (term: string): number => {
-    let v = idfs.get(term);
-    if (v === undefined) {
-      const alts = alternatives(term);
-      const df = titles.filter((set) => alts.some((a) => set.has(a))).length;
-      idfs.set(term, (v = Math.log(1 + (n - df + 0.5) / (df + 0.5))));
-    }
-    return v;
-  };
-  const phrases = roles.map(roleTerms).filter((p) => p.length > 0);
-
-  // title gate first: only the survivors' text is read
-  const docs = snap.postings.flatMap((posting, i) => {
-    const open = phrases.filter((p) => p.some((t) => alternatives(t).some((a) => titles[i].has(a))));
-    if (open.length === 0) return [];
-    const freq = new Map<string, number>();
-    let length = 0;
-    const add = (list: string[], weight: number) => {
-      for (const t of list) freq.set(t, (freq.get(t) ?? 0) + weight);
-      length += list.length * weight;
-    };
-    add(terms(posting.title), TITLE_WEIGHT);
-    add(terms(posting.text), 1);
-    const holds = (t: string) => alternatives(t).some((a) => freq.has(a));
-    const enough = open.some((p) => p.reduce((s, t) => s + (holds(t) ? idf(t) : 0), 0) * 2 >= p.reduce((s, t) => s + idf(t), 0));
-    return enough ? [{ posting, freq, length }] : [];
-  });
-
-  const weights = new Map<string, { weight: number; alts: string[] }>();
-  for (const t of skills.flatMap(terms)) weights.set(t, { weight: 1, alts: [t] });
-  for (const t of phrases.flat()) weights.set(t, { weight: ROLE_WEIGHT, alts: alternatives(t) });
-  const average = docs.reduce((s, d) => s + d.length, 0) / (docs.length || 1);
-  const home = city ? terms(city) : [];
-
-  const scored = docs.map(({ posting, freq, length }) => {
-    let score = 0;
-    for (const [term, { weight, alts }] of weights) {
-      const tf = alts.reduce((s, a) => s + (freq.get(a) ?? 0), 0);
-      if (tf) score += (weight * idf(term) * tf * (K1 + 1)) / (tf + K1 * (1 - B + (B * length) / average));
-    }
-    const place = terms(posting.location);
-    if (home.length && home.every((t) => place.includes(t))) score *= CITY_BOOST;
-    return { posting, score };
-  });
-  scored.sort((a, b) => b.score - a.score || b.posting.last_seen_at.localeCompare(a.posting.last_seen_at) || a.posting.id.localeCompare(b.posting.id));
-
-  // one card per employer and title, after the score and the city boost, so the best row is the one kept
-  const seen = new Set<string>();
-  const out: Posting[] = [];
-  for (const { posting } of scored) {
-    const key = JSON.stringify([folded(posting.employer), folded(posting.title)]);
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push(posting);
-    if (out.length === limit) break;
+/** BM25 over title (counted 3 times) and text: a score per posting, 0 for no match. */
+function wordScores(cv: Seeker, snap: Snapshot): Float64Array {
+  const { lists, lengths, average } = indexOf(snap), n = lengths.length;
+  const query = new Map<string, [number, string[]]>(); // word -> weight and spellings
+  // a CV that names no role is searched by its whole text, every word at the weight of a skill
+  for (const t of [...(cv.roles.length ? [] : tokens(cv.text)), ...cv.skills.flatMap(tokens)]) query.set(t, [1, [t]]);
+  for (const t of cv.roles.flatMap(tokens)) if (!SENIOR.has(t)) query.set(t, [ROLE_WEIGHT, alternatives(t)]);
+  const out = new Float64Array(n);
+  for (const [weight, alts] of query.values()) {
+    const tf = new Map<number, number>();
+    for (const a of alts) for (const [d, f] of lists.get(a) ?? []) tf.set(d, (tf.get(d) ?? 0) + f);
+    const idf = Math.log(1 + (n - tf.size + 0.5) / (tf.size + 0.5));
+    for (const [d, f] of tf) out[d] += (weight * idf * f * (K1 + 1)) / (f + K1 * (1 - B + (B * lengths[d]) / average));
   }
   return out;
+}
+
+/** The best DEPTH postings with a score above `floor`, ties by id. */
+export function best(score: Float64Array, snap: Snapshot, floor = 0): Posting[] {
+  return [...score.keys()].filter((d) => score[d] > floor)
+    .sort((a, b) => score[b] - score[a] || snap.postings[a].id.localeCompare(snap.postings[b].id)).slice(0, DEPTH).map((d) => snap.postings[d]);
+}
+
+const folded = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
+
+/** The postings to grade, best first, at most POOL, one per employer and title: the word list joined with the vector list (`near`; null: words only), then the place rule. */
+export function candidates(cv: Seeker, snap: Snapshot, near: Posting[] | null): Posting[] {
+  const sum = new Map<Posting, number>();
+  for (const list of [best(wordScores(cv, snap), snap), near ?? []]) list.forEach((p, i) => sum.set(p, (sum.get(p) ?? 0) + 1 / (RRF_K + i + 1)));
+  const joined = [...sum].sort((a, b) => b[1] - a[1] || a[0].id.localeCompare(b[0].id)).map(([p]) => p).slice(0, DEPTH);
+  const seen = new Set<string>();
+  return placeFirst(joined, cv).filter((p) => {
+    const key = JSON.stringify([folded(p.employer), folded(p.title)]);
+    return !seen.has(key) && seen.add(key);
+  }).slice(0, POOL);
 }

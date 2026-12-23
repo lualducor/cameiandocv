@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { SAMPLE_CV_TEXT, SAMPLE_CV_TEXT_EN } from "../app/lib/sample-cv.ts";
 import { codeCriteria } from "../lib/score/code-criteria.ts";
 import { detectLang } from "../lib/score/lang.ts";
 import { scoreCv } from "../lib/score/score.ts";
-import { prepare } from "../lib/score/text.ts";
+import { buildMessages } from "../lib/score/model.ts";
+import { headingOf, prepare } from "../lib/score/text.ts";
 import { answer } from "./helpers.ts";
 
 const read = (f: string) => readFileSync(new URL(`../fixtures/${f}`, import.meta.url), "utf8");
@@ -29,6 +31,18 @@ for (const name of NAMES) {
     );
   });
 
+  test(`${name}: marks around headings or as one stray pair cost no points and no words`, () => {
+    const all = read(`${name}.txt`).split(/\r?\n/);
+    const points = (text: string) => { const c = codeCriteria(prepare(text), lang, 2026); return [c.ats_format.points, c.sections.points, c.length.points, c.stock.points]; };
+    const words = (text: string) => buildMessages(prepare(text), "n", lang)[1].content.match(/[\p{L}\p{N}]+/gu);
+    const heads = (f: (h: string) => string) => all.map((l) => (headingOf(l.trim()) ? f(l) : l)).join("\n");
+    const plain = all.join("\n");
+    for (const marked of [heads((h) => `<< ${h} >>`), heads((h) => `<<${h}>>`), heads((h) => `>> ${h} <<`), [all[0], "<<", ...all.slice(1), ">>"].join("\n")]) {
+      assert.deepEqual(points(marked), points(plain));
+      assert.deepEqual(words(marked), words(plain));
+    }
+  });
+
   test(`${name}: total is the sum, within 0..100, fixes follow points`, async () => {
     const r = await scoreCv(read(`${name}.txt`), { callModel: async () => answer({ keywords: "medio" }) });
     assert.equal(r.lang, lang);
@@ -42,6 +56,14 @@ for (const name of NAMES) {
     }
   });
 }
+
+test("bullets written >> cost the sample CVs no points", () => {
+  for (const [cv, lang] of [[SAMPLE_CV_TEXT, "es"], [SAMPLE_CV_TEXT_EN, "en"]] as const) {
+    const marked = cv.replace(/^- /gm, ">> ");
+    assert.notEqual(marked, cv);
+    assert.deepEqual(codeCriteria(prepare(marked), lang, 2026), codeCriteria(prepare(cv), lang, 2026));
+  }
+});
 
 test("fixtures hit every code deduction key and the zero-deduction case", () => {
   const seen = new Set<string>();

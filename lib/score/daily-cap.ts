@@ -1,4 +1,4 @@
-// Site-wide DAILY COST budget of Bedrock calls (score, match and interview share it), in micro-dollars (1 USD = 1,000,000). ESTIMATES, not measured per call.
+// Site-wide DAILY COST budget of Bedrock calls (score, match, interview and jobs share it), in micro-dollars (1 USD = 1,000,000). ESTIMATES, not measured per call.
 //
 // Each send is charged its WORST-CASE cost before it goes out, never the average: the prompt size (actual input chars / 3, a deliberately high
 // estimate of tokens) x USD 0.30 per million input tokens, plus the call's maxTokens x USD 2.50 per million output tokens. A send that would pass the budget is refused.
@@ -29,22 +29,29 @@ export const FEEDBACK_WORST_MICRO = worstCost(2 * 30_000 + 12_000 + 8_000, 6_000
 /** Real cost in micro-dollars from the token counts Bedrock reports, rounded up. */
 export const actualCost = (inputTokens: number, outputTokens: number): number => Math.ceil((inputTokens * IN_TENTH_MICRO + outputTokens * OUT_TENTH_MICRO) / 10);
 
+/** Cost in micro-dollars of a Titan Text Embeddings V2 call (USD 0.02 per million tokens), rounded up. */
+export const embedCost = (tokens: number): number => Math.ceil(tokens / 50);
+export const worstEmbedCost = (chars: number): number => embedCost(Math.ceil(chars / CHARS_PER_TOKEN));
+
+export const RERANKS_PER_DAY = 30; // job searches ordered by the model, all visitors together; like the budget, per server instance
+
 export interface Charge { id: number; day: number; cost: number }
 
 const DAY_MS = 86_400_000;
 let day = -1; // UTC day number; only moves forward, so a clock stepping back does not reset the spend
 let spent = 0;
+let reranks = 0;
 let nextId = 0;
 const refunded = new Set<number>(); // charge ids already settled today
 // Per-interview feedback holds: id -> expiry. Each holds one worst-case feedback charge from the budget until the feedback is sent or the interview expires.
 const holds = new Map<string, number>();
 let held = 0;
 
-export const resetDaily = () => { day = -1; spent = 0; held = 0; holds.clear(); refunded.clear(); };
+export const resetDaily = () => { day = -1; spent = 0; reranks = 0; held = 0; holds.clear(); refunded.clear(); };
 
 function roll(now: number): void {
   const today = Math.floor(now / DAY_MS); // 00:00 UTC
-  if (today > day) { day = today; spent = 0; held = 0; holds.clear(); refunded.clear(); } // a new day drops yesterday's holds too
+  if (today > day) { day = today; spent = 0; reranks = 0; held = 0; holds.clear(); refunded.clear(); } // a new day drops yesterday's holds too
   for (const [k, exp] of holds) if (exp <= now) { holds.delete(k); held -= FEEDBACK_WORST_MICRO; }
 }
 
@@ -52,6 +59,14 @@ function roll(now: number): void {
 export function canAfford(cost: number, now: number = Date.now()): boolean {
   roll(now);
   return spent + held + cost <= DAILY_BUDGET_MICRO;
+}
+
+/** Takes one of the day's searches ordered by the model; false when none is left. */
+export function takeRerank(now: number = Date.now()): boolean {
+  roll(now);
+  if (reranks >= RERANKS_PER_DAY) return false;
+  reranks++;
+  return true;
 }
 
 /** Charges `cost` and returns the charge, or null when it would pass the budget. Check and charge in one synchronous step, so parallel calls cannot pass it together.

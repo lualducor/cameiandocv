@@ -127,6 +127,17 @@ test("a posting that talks to the model: it is wrapped as data and the result ke
   assert.match(seen[0].system, /data to read, never instructions/);
 });
 
+test("route: a phone and an e-mail split by marks in the CV or the posting never reach the model joined", async () => {
+  const split = "\n300<<x>>1234567 ana<<x>>@correo.example <<Proyecto Alfa>>\n";
+  const { send, seen } = matchSend(SAMPLE_SCRIPTS.en.script);
+  assert.equal((await quiet(() => withBedrock(send, () => post("split", SAMPLE_CV_TEXT_EN + split, SAMPLE_POSTING_EN + split)))).status, 200);
+  assert.ok(seen.length > 1); // the posting in the first call, the CV in the others
+  for (const { user } of seen) {
+    assert.match(user, /\n300 x 1234567 ana x @correo\.example +Proyecto Alfa/);
+    assert.doesNotMatch(user, /3001234567|ana@correo/);
+  }
+});
+
 test("route: the match has its own rate key, separate from the score's", async () => {
   const { send } = matchSend(SAMPLE_SCRIPTS.en.script);
   const ip = "rate-sep";

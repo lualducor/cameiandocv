@@ -39,7 +39,7 @@ export const SAMPLE_SCRIPTS = {
         { id: 2, cv_line: null },
         { id: 3, cv_line: "Excel, basic SQL, basic Python, teamwork, communication, responsibility." },
         { id: 4, cv_line: "Native English. Intermediate Spanish." },
-        { id: 5, cv_line: "Associate Degree in Data Analysis and Development, Example Technical College (fictional), 2022 - 2024" },
+        { id: 5, cv_line: "Associate Degree in Data Analysis and Development, Example Technical College (fictional), 2024 - present" },
         { id: 6, cv_line: null },
       ],
     } satisfies Script,

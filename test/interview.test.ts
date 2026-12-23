@@ -291,6 +291,19 @@ test("call 2: an answer that talks to the model is wrapped as data, masked of em
   assert.deepEqual(Object.keys(fb.json).sort(), ["items", "kind", "lang"]);
 });
 
+test("a phone and an e-mail split by marks never reach the model joined, in the CV, the posting and the answers; half marks in two answers join nothing", async () => {
+  const split = "\n300<<x>>1234567 ana<<x>>@correo.example\n";
+  const start = { cv: SAMPLE_CV_TEXT_EN + split, posting: SAMPLE_POSTING_EN + split };
+  const m = interviewSend();
+  const r = await run(m.send, "ip-split", start);
+  assert.equal(r.status, 200);
+  const answers = ANSWERS_EN.map((a, i) => (i === 0 ? `${a}${split}311<<` : i === 1 ? `>>7654321 ${a}` : a));
+  assert.equal((await run(m.send, "ip-split", { ...start, interview: r.json.interview, answers })).status, 200);
+  assert.deepEqual(m.seen.map((s) => s.user.match(/300 x 1234567 ana x @correo/g)?.length), [2, 3]);
+  for (const { user } of m.seen) assert.doesNotMatch(user, /3001234567|3117654321|ana@correo/);
+  assert.ok(m.seen[1].user.includes(ANSWERS_EN[1])); // the text between two half marks is not lost
+});
+
 test("call 2: a failed feedback call (bad shape, error, cut-off) is 502 feedback_unavailable and is never asked again", async () => {
   for (const [name, o] of [["shape", { feedback: () => ({ nope: 1 }) }], ["error", { fail: (k: string) => (k === "feedback" ? new Error("down") : null) }], ["cut-off", { stop: "max_tokens" }]] as const) {
     const m = interviewSend(o as never);

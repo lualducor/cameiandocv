@@ -1,7 +1,9 @@
 import { ScoreError } from "./score-client";
 
 export type Job = { id: string; title: string; employer: string; location: string; url: string; last_seen_at: string; text: string };
-export type JobsResult = { kind: "jobs"; date: string; jobs: Job[] } | { kind: "question"; date: string; abroad?: boolean };
+/** `role`: the one searched, "" when the CV names none; `graded`: the AI model graded and ordered these jobs;
+ *  `remoteOnly`: the CV is from abroad and no role was typed, so the other jobs were left out. */
+export type JobsResult = { date: string; role: string; graded: boolean; remoteOnly: boolean; jobs: Job[] };
 
 export async function searchJobs(cv: string, role?: string): Promise<JobsResult> {
   let res: Response;

@@ -1,6 +1,9 @@
 import { DEPARTMENTS, FOREIGN_COUNTRIES, US_STATES, US_STATE_CODES } from "./constants.ts";
 import { hasOpenEnd, headingOf, lines, sectionLines, yearsOf } from "../score/text.ts";
 
+/** What the ranking reads: `text` is the masked CV, `city` a town of the list (`cityOf`). */
+export interface Seeker { text: string; roles: string[]; skills: string[]; city: string | null; abroad: boolean }
+
 /** What a CV says about the job wanted. A role group holds readings of one place in the CV, best first. */
 export interface CvQuery { roleGroups: string[][]; skills: string[]; city: string | null; abroad: boolean }
 

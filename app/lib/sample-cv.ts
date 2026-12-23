@@ -1,7 +1,7 @@
 // Fictional person. The only sample CV of the entry; the scoring builder imports it.
 export const SAMPLE_CV_TEXT = `Valentina Ríos Ochoa
 Analista de datos junior
-Medellín, Colombia
+Bogotá, Colombia
 Correo: valentina.rios@example.com
 Teléfono: +57 300 000 0000
 Fecha de nacimiento: 14 de marzo de 2000
@@ -34,7 +34,7 @@ Español nativo. Inglés intermedio.
 // Fictional person. English counterpart of the sample CV: same shape, same kinds of weakness.
 export const SAMPLE_CV_TEXT_EN = `Emily Carter Reyes
 Junior Data Analyst
-Portland, Oregon
+Bogotá, Colombia
 Email: emily.carter@example.com
 Phone: (503) 555-0142
 Date of birth: March 14, 2000
@@ -55,7 +55,7 @@ Administrative Assistant, Corner Stationery (fictional), 2021 - 2022
 - Worked as part of a team with the rest of the store staff.
 
 Education
-Associate Degree in Data Analysis and Development, Example Technical College (fictional), 2022 - 2024
+Associate Degree in Data Analysis and Development, Example Technical College (fictional), 2024 - present
 
 Skills
 Excel, basic SQL, basic Python, teamwork, communication, responsibility.

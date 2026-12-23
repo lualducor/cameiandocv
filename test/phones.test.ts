@@ -73,3 +73,10 @@ test("a range of two amounts in millions, tight or spaced, stays visible", () =>
 test("a salary word or a currency on another line does not make a phone money", () => {
   for (const cv of ["Salario\nFijo: 2.345.678", "Contacto: 2.345.678\nCOP 2.500.000", "COP\nContacto 2.345.678"]) assert.ok(!prepare(cv).includes("2.345.678"), cv);
 });
+
+test("a labelled short phone joined to a longer number masks both", () => {
+  for (const s of ["-", " - ", " – ", " — ", "\t", "\u00A0"]) {
+    const out = prepare(`Tel: 234 5678${s}6012345678 fin`);
+    assert.ok(!/234|601/.test(out), `${JSON.stringify(s)} ${out}`);
+  }
+});

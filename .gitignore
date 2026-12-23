@@ -45,5 +45,5 @@ next-env.d.ts
 /test-results/
 /playwright-report/
 
-# job snapshot: deployed with the app (.amplifyignore), never committed
+# job snapshot and its vectors: deployed with the app (.amplifyignore), never committed
 /data/*

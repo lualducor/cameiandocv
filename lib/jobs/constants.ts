@@ -1,9 +1,16 @@
-export const JOBS_PER_HOUR = 10; // one is too few: the question needs a second request. No request costs money; this bounds CPU.
+export const JOBS_PER_HOUR = 10; // searches; bounds CPU and the cost of the vector call
+export const RERANKS_PER_HOUR = 3; // searches ordered by the model, per visitor; past it the order comes without the model
 export const JOBS_MAX = 5;
 export const MIN_ROLE_CHARS = 2;
 export const MAX_ROLE_CHARS = 80;
 export const MIN_ROLE_TITLES = 3; // a word is a job word when this many titles hold it
-export const CITY_BOOST = 1.25;
+export const POOL = 20; // candidates the model grades
+// Model time of one search: the page gives up at 30 s. The slowest of 24 test calls took 3.2 s.
+export const SEARCH_DEADLINE_MS = 15000;
+export const EMBED_TIMEOUT_MS = 3000;
+export const RERANK_ATTEMPT_MS = 8000;
+export const RERANK_RETRIES = 1;
+export const EMBED_CHARS = 20000; // Titan takes 8,192 tokens; the densest of our 6,198 postings has 2.6 characters a token
 
 export const ERROR_FORMAT = 'Send JSON with "cv" and, optionally, "role". / Envía JSON con "cv" y, si quieres, "role".';
 export const ERROR_RATE = "You searched too many times. Come back in an hour. / Buscaste demasiadas veces. Vuelve en una hora.";

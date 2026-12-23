@@ -7,11 +7,14 @@ import { checkQuestion } from "../lib/interview/check.ts";
 import { NOTE_UNASSESSED } from "../lib/interview/constants.ts";
 import { buildFeedback } from "../lib/interview/interview.ts";
 import { cvQuery } from "../lib/jobs/query.ts";
-import { rank, rolesOf } from "../lib/jobs/rank.ts";
+import { cityOf } from "../lib/jobs/place.ts";
+import type { Seeker } from "../lib/jobs/query.ts";
+import { candidates, rolesOf } from "../lib/jobs/rank.ts";
 import { loadSnapshot, setSnapshotSource } from "../lib/jobs/snapshot.ts";
 import type { Snapshot } from "../lib/jobs/snapshot.ts";
 import { verifyRequirements } from "../lib/match/match.ts";
 import { prepare } from "../lib/score/text.ts";
+import { withBedrock } from "./helpers.ts";
 
 const fixture = (name: string) => readFileSync(new URL(`../fixtures/${name}.txt`, import.meta.url), "utf8");
 let n = 0;
@@ -20,7 +23,8 @@ const posting = (title: string, more: Record<string, string> = {}) => ({
   last_seen_at: "2026-12-21T10:00:00.000Z", text: `Invented posting. ${title}. Requirements and duties of the role.`, ...more,
 });
 const file = (postings: object[]) => JSON.stringify({ version: 1, snapshot_date: "2026-12-21", postings });
-const snap = (postings: ReturnType<typeof posting>[]): Snapshot => ({ snapshot_date: "2026-12-21", postings });
+const snap = (postings: ReturnType<typeof posting>[]): Snapshot => ({ snapshot_date: "2026-12-21", sha256: "", postings });
+const seeker = (more: Partial<Seeker>): Seeker => ({ text: "", roles: [], skills: [], city: null, abroad: false, ...more });
 const thrice = (title: string) => [1, 2, 3].map(() => posting(title));
 
 // every job word the fixtures name, each in three titles
@@ -38,7 +42,8 @@ async function post(body: unknown, ip = `10.0.0.${ips++}`, type = "application/j
   const { info, error } = console;
   console.info = console.error = (...a: unknown[]) => void logs.push(a);
   try {
-    const res = await jobsRoute(new Request("http://x/api/jobs", { method: "POST", body: typeof body === "string" ? body : JSON.stringify(body), headers: { "x-forwarded-for": ip, "content-type": type } }));
+    // no model answers here: test/rerank.test.ts covers the searches with one
+    const res = await withBedrock(async () => { throw new Error("no model"); }, () => jobsRoute(new Request("http://x/api/jobs", { method: "POST", body: typeof body === "string" ? body : JSON.stringify(body), headers: { "x-forwarded-for": ip, "content-type": type } })));
     return { status: res.status, headers: res.headers, data: await res.json(), logs: JSON.stringify(logs) };
   } finally {
     console.info = info;
@@ -50,7 +55,8 @@ test("loader: a good file loads once; a bad or missing file is 'no snapshot' and
   const info = console.error;
   console.error = () => {};
   try {
-    for (const bad of ["not json", JSON.stringify({ version: 2, snapshot_date: "2026-12-21", postings: [] }), file([]), "null"]) {
+    for (const bad of ["not json", JSON.stringify({ version: 2, snapshot_date: "2026-12-21", postings: [] }), file([]), "null",
+      ...["2026-99-99", "2026-02-30", "21-12-2026"].map((d) => file([posting("Analista")]).replace("2026-12-21", d))]) {
       let reads = 0;
       setSnapshotSource(() => { reads++; return bad; });
       assert.equal(loadSnapshot(), null);
@@ -67,7 +73,7 @@ test("loader: a good file loads once; a bad or missing file is 'no snapshot' and
   }
 });
 
-test("query: the roles of the fixtures and samples; cv-1 and en-1 ask", () => {
+test("query: the roles of the fixtures and samples; cv-1 and en-1 name none", () => {
   const roles = (cv: string) => rolesOf(cvQuery(prepare(cv)), vocabulary);
   const expected: Record<string, string[]> = {
     "cv-1": [], "en-1": [],
@@ -123,10 +129,10 @@ test("query: only a place line that names a foreign country or US state is abroa
   for (const name of ["en-3", "en-4", "en-5"]) assert.equal(cvQuery(prepare(fixture(name))).abroad, true, name);
 });
 
-test("route: a CV from abroad is asked for a role and then gets cards; a CV with no place gets cards", async () => {
-  serve(WORDS.flatMap(thrice));
+test("route: a CV from abroad gets cards, remote jobs first, and a typed role is searched as any other; a CV with no place gets cards", async () => {
+  serve([...WORDS.flatMap(thrice), posting("Backend Developer (remoto)")]);
   const cv = fixture("en-3");
-  assert.deepEqual((await post({ cv })).data, { kind: "question", date: "2026-12-21", abroad: true });
+  assert.equal((await post({ cv })).data.jobs[0].title, "Backend Developer (remoto)");
   assert.ok((await post({ cv, role: "Backend Developer" })).data.jobs.length > 0);
   assert.ok((await post({ cv: fixture("cv-2") })).data.jobs.length > 0);
 });
@@ -139,32 +145,41 @@ test("role words: anywhere in a title counts, a location word does not; a role c
 test("pair list: common English roles find a Spanish title", () => {
   const found: [string, string][] = [["Accountant", "Contador público"], ["Teacher", "Docente de inglés"], ["Lawyer", "Abogada junior"], ["Driver", "Conductor C2"], ["Cook", "Cocinero"], ["Waiter", "Mesero"], ["Cook", "Auxiliar de cocina"]];
   const s = snap(found.map(([, es]) => posting(es)));
-  for (const [en, es] of found) assert.ok(rank([en], [], null, s, 5).some((p) => p.title === es), en);
+  for (const [en, es] of found) assert.ok(candidates(seeker({ roles: [en] }), s, null).some((p) => p.title === es), en);
 });
 
-test("rank: the role gate, one card per employer and title after the city boost, stable order, at most 5", () => {
-  const s = snap([...thrice("Business Developer"), posting("Backend Developer"), posting("Desarrollador Backend")]);
-  assert.deepEqual(rank(["Backend Developer"], [], null, s, 5).map((p) => p.title).sort(), ["Backend Developer", "Desarrollador Backend"]);
-  const two = snap([posting("Asesor comercial", { employer: "Uno", location: "Medellín" }), posting("Asesor comercial", { employer: "Uno", location: "Bogotá" })]);
-  for (const city of ["Bogotá", "Medellín"]) assert.deepEqual(rank(["Asesor comercial"], [], city, two, 5).map((p) => p.location), [city]);
-  const many = snap(Array.from({ length: 8 }, () => posting("Asesor comercial")));
-  const first = rank(["Asesor comercial"], [], null, many, 5);
-  assert.equal(first.length, 5);
-  assert.deepEqual(rank(["Asesor comercial"], [], null, many, 5), first);
+test("candidates: one card per employer and title, the CV's metropolitan area and remote first, stable order, at most 20", () => {
+  const two = snap([posting("Asesor comercial", { employer: "Uno", location: "Medellín" }), posting("Asesor comercial", { employer: "Uno", location: "Soacha, Colombia" }), posting("Asesor comercial remoto", { location: "Cali" })]);
+  const places = (city: string | null, abroad = false) => candidates(seeker({ roles: ["Asesor comercial"], city, abroad }), two, null).map((p) => p.location);
+  assert.deepEqual(places("bogota").sort(), ["Cali", "Soacha, Colombia"]); // the row kept is the one near home
+  assert.deepEqual(places("medellin").sort(), ["Cali", "Medellín"]);
+  assert.equal(places(null, true)[0], "Cali"); // from abroad only the remote job can be done
+  const many = snap(Array.from({ length: 30 }, () => posting("Asesor comercial")));
+  const first = candidates(seeker({ roles: ["Asesor comercial"] }), many, null);
+  assert.equal(first.length, 20);
+  assert.deepEqual(candidates(seeker({ roles: ["Asesor comercial"] }), many, null), first);
 });
 
-test("route: cards for a CV with a role, masked; the question for cv-1; an answer that matches nothing is an empty list; no model call", async () => {
-  serve(WORDS.flatMap(thrice).map((p) => ({ ...p, text: `${p.text} Escribe a rrhh@empleo.example o al 300 123 4567.` })));
+test("place: the CV's town comes from its place line or a header line, and never for a CV from abroad", () => {
+  const s = snap([posting("Asesor", { location: "Pasto, Nariño, Colombia" })]);
+  const city = (line: string) => { const cv = `Persona Prueba\n${line}\n\nExperiencia\nAsesor, 2020 - 2021`; return cityOf(cv, cvQuery(cv), s); };
+  for (const [line, want] of [["Bogotá, D.C.", "bogota"], ["Ciudad: Pasto", "pasto"], ["Cali - Colombia", "cali"], ["Python, SQL", null], ["Madrid, España", null]]) assert.equal(city(line!), want, line!);
+});
+
+test("route: cards for a CV with a role, masked, with the role read; cards for cv-1, which names none; a typed role is searched", async () => {
+  serve([...WORDS.flatMap(thrice), posting("Persona para todo", { text: fixture("cv-1") })].map((p) => ({ ...p, text: `${p.text} Escribe a rrhh@empleo.example o al 300 123 4567.` })));
   const ok = await post({ cv: fixture("cv-3") });
   assert.equal(ok.status, 200);
-  assert.equal(ok.data.kind, "jobs");
+  assert.deepEqual([ok.data.role, ok.data.graded], ["Asesora comercial", false]);
   assert.equal(ok.data.date, "2026-12-21");
   assert.ok(ok.data.jobs.length > 0 && ok.data.jobs.length <= 5);
   assert.deepEqual(Object.keys(ok.data.jobs[0]).sort(), ["employer", "id", "last_seen_at", "location", "text", "title", "url"]);
   assert.doesNotMatch(JSON.stringify(ok.data), /rrhh@|300 123 4567/);
-  assert.deepEqual((await post({ cv: fixture("cv-1") })).data, { kind: "question", date: "2026-12-21" });
-  assert.equal((await post({ cv: fixture("cv-1"), role: "asesor comercial" })).data.jobs.length > 0, true);
-  assert.deepEqual((await post({ cv: fixture("cv-1"), role: "astronauta" })).data, { kind: "jobs", date: "2026-12-21", jobs: [] });
+  const none = await post({ cv: fixture("cv-1") });
+  assert.equal(none.data.role, "");
+  assert.equal(none.data.jobs[0].title, "Persona para todo"); // found by the words of the whole CV
+  const typed = await post({ cv: fixture("cv-1"), role: "jefe de compras" });
+  assert.deepEqual([typed.data.role, typed.data.jobs[0].title], ["jefe de compras", "Jefe de compras"]);
 });
 
 test("route: every refusal", async () => {

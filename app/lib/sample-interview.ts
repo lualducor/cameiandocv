@@ -7,7 +7,7 @@ type Qa = { type: QuestionType; question: string; answer: string };
 
 const EN: { qa: Qa[]; items: FeedbackItem[] } = {
   qa: [
-    { type: "fit", question: "Why does this junior analyst role fit your background and what you want to do next?", answer: "I finished a data analysis degree and I want to work with sales data every day. My internship showed me that I enjoy turning numbers into clear weekly reports." },
+    { type: "fit", question: "Why does this junior analyst role fit your background and what you want to do next?", answer: "I am finishing a data analysis degree and I want to work with sales data every day. My internship showed me that I enjoy turning numbers into clear weekly reports." },
     { type: "skill", question: "Which requirement of this role is your strongest, and where in your CV can we see it?", answer: "SQL is my strongest skill. I used it to clean the sales tables during my internship, and it is on my skills line." },
     { type: "star", question: "Tell me about a time you made a slow process faster: the situation, your task, what you did and the result.", answer: "At my internship the weekly sales report took two days to build. My task was to make it faster. I wrote SQL queries and a pivot table that build it by themselves." },
     { type: "gap", question: "What is the biggest gap between your CV and this posting, and how are you closing it?", answer: "My biggest gap is dashboards. I am learning Power BI with a free course on weekends." },

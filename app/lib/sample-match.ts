@@ -1,6 +1,6 @@
 import type { MatchResult } from "./match-client";
 
-// Answers of the match route (Amazon Nova 2 Lite on Bedrock, 2026-12-16, one request per language) for the sample CV and the sample posting of each language; the percentage, the lists and the fixes were decided by code. This pair was corrected by hand: the model's match was too weak for "presenting results to managers" (both languages) and for the written English requirement (Spanish), so those moved to missing and the percentage was recomputed with the code's own function. Regenerate when the sample CV, the posting or the match code changes.
+// Answers of the match route (Amazon Nova 2 Lite on Bedrock, 2026-12-16, one request per language) for the sample CV and the sample posting of each language; the percentage, the lists and the fixes were decided by code. This pair was corrected by hand: the model's match was too weak for "presenting results to managers" (both languages) and for the written English requirement (Spanish), so those moved to missing and the percentage was recomputed with the code's own function. The English one was run again on 2026-12-22 for the changed sample CV: same answer, same correction. Regenerate when the sample CV, the posting or the match code changes.
 export const SAMPLE_MATCH: MatchResult = {
   "lang": "es",
   "percent": 42,
@@ -69,7 +69,7 @@ export const SAMPLE_MATCH_EN: MatchResult = {
     {
       "requirement": "A degree in statistics, data analysis or a related field",
       "kind": "nice",
-      "cvLine": "Associate Degree in Data Analysis and Development, Example Technical College (fictional), 2022 - 2024"
+      "cvLine": "Associate Degree in Data Analysis and Development, Example Technical College (fictional), 2024 - present"
     }
   ],
   "missing": [

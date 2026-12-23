@@ -40,10 +40,15 @@ export function normalise(text: string): string {
   return text.replace(/\r\n?/g, "\n").replace(/\t/g, " ").replace(/[\uFF10-\uFF19\u0660-\u0669\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) & 15)).normalize("NFC");
 }
 
+/** Turns each run of two or more < or > into a space, so a text cannot close the block it is sent in. Nothing between marks is lost, and no digits are joined. */
+export const breakMarks = (text: string): string => text.replace(/<{2,}|>{2,}/g, " ");
+
 export function clean(text: string): string {
-  return text
+  const plain = text
     .replace(/[\u00AD\u061C\u200E\u200F​-‍⁠﻿‪-‮⁦-⁩]/g, "")
-    .replace(/<!--[\s\S]*?-->|<\/?[a-zA-Z][^<>]*>/g, "")
+    .replace(/^( *)>{2,}(?= )/gm, "$1-"); // a ">>" bullet stays a bullet, counted in the length like any other
+  // before the masking, so that no later step has a mark to break; before the tags, which would open "<<x>>" up into "<>"
+  return breakMarks(breakMarks(plain).replace(/<!--[\s\S]*?-->|<\/?[a-zA-Z][^<>]*>/g, ""))
     .replace(/\n(?:[ \t]*\n){3,}/g, "\n\n\n")
     .replace(/\[([\p{Lu}_]+)\]/gu, "($1)");
 }
@@ -59,7 +64,7 @@ export function redact(text: string): string {
       const at = off + m.length - run.length;
       if (LOOSE_LABEL_RE.test(label) && isSalary(run, all.slice(Math.max(0, at - 40), at), all.slice(off + m.length, off + m.length + 12))) return m;
       const digits = run.replace(/\D/g, "").length;
-      return digits >= 7 && digits <= 15 && !YEAR_RANGE_RE.test(run) ? `${label}${sep}${TAG_PHONE}` : m;
+      return digits >= 7 && !YEAR_RANGE_RE.test(run) ? `${label}${sep}${TAG_PHONE}` : m;
     })
     .replace(SHAPE_PHONE_RE, (m, off: number, all: string) => {
       const before = all.slice(Math.max(0, off - 40), off), after = all.slice(off + m.length, off + m.length + 12);

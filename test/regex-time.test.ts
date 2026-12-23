@@ -27,6 +27,11 @@ const shapes: Record<string, string> = {
   "year then open end": "2019 a ".repeat(N / 7),
   dashes: "-".repeat(N),
   "open tags": "<a".repeat(N / 2),
+  "nested marks": "<<".repeat(N / 4) + ">>".repeat(N / 4),
+  "nested marks with text": "<<1".repeat(N / 6) + "2>>".repeat(N / 6),
+  "marks in a row": "<<1>>".repeat(N / 5),
+  "open marks": "<<".repeat(N / 2),
+  "close marks": ">>".repeat(N / 2),
 };
 
 for (const [name, text] of Object.entries(shapes)) {

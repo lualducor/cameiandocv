@@ -4,8 +4,8 @@ const nextConfig: NextConfig = {
   /* config options here */
   cacheComponents: true,
   partialPrefetching: true,
-  // the snapshot is read at run time by path, so file tracing is told to ship it
-  outputFileTracingIncludes: { "/api/jobs": ["./data/snapshot.json"] },
+  // both files are read at run time by path, so file tracing is told to ship them
+  outputFileTracingIncludes: { "/api/jobs": ["./data/snapshot.json", "./data/vectors.bin"] },
 };
 
 export default nextConfig;

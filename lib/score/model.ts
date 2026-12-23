@@ -1,13 +1,14 @@
-import { BedrockRuntimeClient, ConverseCommand } from "@aws-sdk/client-bedrock-runtime";
+import { BedrockRuntimeClient, ConverseCommand, InvokeModelCommand } from "@aws-sdk/client-bedrock-runtime";
 import {
-  DEFAULT_REGION, ERROR_MODEL, MAX_FINDINGS_PER_CRITERION, MAX_SPELLING_STRING_CHARS, MAX_SUMMARY_CHARS, MAX_TOKENS, MODEL_CRITERIA, MODEL_ID, MODEL_RETRIES, MODEL_RUNS, RETRY_DELAY_MS,
+  DEFAULT_REGION, EMBED_DIMENSIONS, EMBED_MODEL_ID, ERROR_MODEL, MAX_FINDINGS_PER_CRITERION, MAX_SPELLING_STRING_CHARS, MAX_SUMMARY_CHARS, MAX_TOKENS, MODEL_CRITERIA, MODEL_ID, MODEL_RETRIES, MODEL_RUNS, RETRY_DELAY_MS,
   ALWAYS_ACCENTED, ALWAYS_MISSPELLED_EN, DIACRITIC_WORDS, SCORE_DEADLINE_MS, SPELLING_LEVEL_MAX_ERRORS, TAG_EMAIL, TAG_PHONE, TEMPERATURE, TIMEOUT_MS, TOOL_NAME, TOP_P,
 } from "./constants.ts";
 import type { ModelCriterionId } from "./constants.ts";
 import type { CvLang } from "./lang.ts";
 import { criterionText } from "./rubric.ts";
+import { breakMarks } from "./text.ts";
 import type { Charge } from "./daily-cap.ts";
-import { actualCost, chargeDaily, refundDaily, resetDaily, worstCost } from "./daily-cap.ts";
+import { actualCost, chargeDaily, embedCost, refundDaily, resetDaily, worstCost, worstEmbedCost } from "./daily-cap.ts";
 
 export interface SpellingError {
   quote: string;
@@ -91,15 +92,9 @@ export function criteriaBlock(lang: CvLang = "es"): string {
 }
 
 export function buildMessages(text: string, nonce: string = crypto.randomUUID(), lang: CvLang = "es") {
-  let body = text;
-  // Remove every <<...>> so the CV cannot close its own block; repeat until stable.
-  for (let prev = ""; prev !== body; ) {
-    prev = body;
-    body = body.replace(/<<[^<>]*>>/g, "");
-  }
   return [
     { role: "system" as const, content: `${lang === "en" ? SYSTEM_PROMPT_EN : SYSTEM_PROMPT}\n\n${criteriaBlock(lang)}` },
-    { role: "user" as const, content: `<<TEXTO_DE_LA_PERSONA:${nonce}>>\n${body}\n<<FIN:${nonce}>>` },
+    { role: "user" as const, content: `<<TEXTO_DE_LA_PERSONA:${nonce}>>\n${breakMarks(text)}\n<<FIN:${nonce}>>` },
   ];
 }
 
@@ -252,13 +247,13 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** One Bedrock call, retried up to MODEL_RETRIES times with backoff when the answer fails validation, the call is throttled or it times out; no attempt starts after `deadline`. */
 export const callModel: CallModel = (text, lang = "es", deadline = Date.now() + SCORE_DEADLINE_MS) => withRetries(() => attempt(text, lang, deadline), deadline);
 
-export async function withRetries<T>(run: () => Promise<T>, deadline: number): Promise<T> {
+export async function withRetries<T>(run: () => Promise<T>, deadline: number, retries = MODEL_RETRIES): Promise<T> {
   const base = Number(process.env.SCORE_RETRY_DELAY_MS ?? RETRY_DELAY_MS);
   for (let n = 0; ; n++) {
     try {
       return await run();
     } catch (e) {
-      if (n >= MODEL_RETRIES || !(e instanceof ScoreError) || !RETRYABLE.test(e.reason)) throw e;
+      if (n >= retries || !(e instanceof ScoreError) || !RETRYABLE.test(e.reason)) throw e;
       const wait = base * 2 ** n * (0.5 + Math.random()); // jitter keeps the votes from retrying together
       if (Date.now() + wait >= deadline) throw e;
       await sleep(wait);
@@ -294,8 +289,8 @@ export function scoreWorstCase(prepared: string, lang: CvLang): number {
   return MODEL_RUNS * (1 + MODEL_RETRIES) * callCost(sys.content, user.content, EVALUATE_SCHEMA, tool, MAX_TOKENS);
 }
 
-/** `tag` starts the log lines (score, match or interview); `maxTokens` is the output cap of the call; `holdId`: the interview whose held feedback charge this call takes (the feedback only). */
-export async function converse<T>(system: string, user: string, schema: object, parse: (input: unknown) => T, lang: CvLang, deadline: number, describe?: string, tag = "score", maxTokens = MAX_TOKENS, holdId?: string): Promise<T> {
+/** `tag` starts the log lines (score, match, interview or jobs); `maxTokens` is the output cap of the call; `holdId`: the interview whose held feedback charge this call takes (the feedback only). */
+export async function converse<T>(system: string, user: string, schema: object, parse: (input: unknown) => T, lang: CvLang, deadline: number, describe?: string, tag = "score", maxTokens = MAX_TOKENS, holdId?: string, toolName = TOOL_NAME): Promise<T> {
   let status = 0; // HTTP status of the Bedrock response; 0 = no response
   let finish = "none";
   try {
@@ -310,8 +305,8 @@ export async function converse<T>(system: string, user: string, schema: object, 
         inferenceConfig: { maxTokens, temperature: TEMPERATURE, topP: TOP_P },
         additionalModelRequestFields: { inferenceConfig: { topK: 1 } }, // Nova: greedy decoding
         toolConfig: {
-          tools: [{ toolSpec: { name: TOOL_NAME, description: tool, inputSchema: { json: schema as never } } }],
-          toolChoice: { tool: { name: TOOL_NAME } },
+          tools: [{ toolSpec: { name: toolName, description: tool, inputSchema: { json: schema as never } } }],
+          toolChoice: { tool: { name: toolName } },
         },
       }),
       { abortSignal: AbortSignal.timeout(Math.max(1, Math.min(TIMEOUT_MS, deadline - Date.now()))) },
@@ -323,13 +318,33 @@ export async function converse<T>(system: string, user: string, schema: object, 
     // Token counts are numbers only: safe to log, and the cost section of the README is measured from them.
     console.info(`${tag}: model_ok in=${res.usage?.inputTokens ?? 0} out=${res.usage?.outputTokens ?? 0}`);
     if (finish === "max_tokens") throw unusable("length");
-    const input = res.output?.message?.content?.find((b) => b.toolUse?.name === TOOL_NAME)?.toolUse?.input;
+    const input = res.output?.message?.content?.find((b) => b.toolUse?.name === toolName)?.toolUse?.input;
     if (input === undefined) throw unusable("empty");
     return parse(input);
   } catch (e) {
     const err = e instanceof ScoreError ? e : unusable(reasonOf(e));
     // Short codes and numbers only: never the CV, the prompt, the model's content, a credential or a header.
     console.error(`${tag}: model_failed reason=${err.reason} status=${status} finish=${finish}`);
+    throw err;
+  }
+}
+
+/** The Titan vector of `text` (already masked): one call, charged and settled like any other. */
+export async function embed(text: string, deadline: number): Promise<number[]> {
+  try {
+    const charge = takeSend(worstEmbedCost(text.length));
+    const res = await bedrock().client.send(
+      new InvokeModelCommand({ modelId: EMBED_MODEL_ID, contentType: "application/json", body: JSON.stringify({ inputText: text, dimensions: EMBED_DIMENSIONS, normalize: true }) }),
+      { abortSignal: AbortSignal.timeout(Math.max(1, deadline - Date.now())) },
+    );
+    const { embedding, inputTextTokenCount: tokens } = JSON.parse(new TextDecoder().decode(res.body));
+    if (typeof tokens === "number") refundDaily(charge, embedCost(tokens));
+    console.info(`jobs: embed_ok in=${Number(tokens) || 0}`);
+    if (!Array.isArray(embedding) || embedding.length !== EMBED_DIMENSIONS || !embedding.every(Number.isFinite)) throw unusable();
+    return embedding;
+  } catch (e) {
+    const err = e instanceof ScoreError ? e : unusable(reasonOf(e));
+    console.error(`jobs: embed_failed reason=${err.reason}`);
     throw err;
   }
 }

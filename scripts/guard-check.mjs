@@ -1,6 +1,6 @@
 // Checks the oversize and rate-limit guards on SCORE_URL, on the match route, the interview route and the jobs route next to it; never prints CV text.
 // Needs a fresh server with the default limit (RATE_LIMIT unset) and, for the interview route, INTERVIEW_SECRET set (a dummy value is enough locally).
-// With credentials this makes one scored request (3 model calls), up to 3 matches (4 calls each) and up to 3 interview calls; without, up to 3 failing ones of each, and no model call.
+// With credentials this makes one scored request (3 model calls), up to 3 matches (4 calls each) up to 3 interview calls and 9 job searches (a vector call each, 3 of them graded by the model); without, up to 3 failing ones of each, and no model call.
 const url = process.env.SCORE_URL;
 if (!url) {
   console.error("Set SCORE_URL, for example http://localhost:3000/api/score");
@@ -47,7 +47,7 @@ const iLang = (await postInterview({ cv, lang: "fr" })).status; // 400: only "en
 console.log(`interview: badlang=${iLang} short=${iShort} forged=${iForged} then ${iStatuses.join(",")}`);
 const interviewOk = iLang === 400 && iShort === 400 && iForged === 400 && iStatuses.at(-1) === 429 && iStatuses[0] !== 429;
 
-// The jobs route (JOBS_URL, default: the same host with /api/jobs) calls no model; 10 requests per hour, refused ones included.
+// The jobs route (JOBS_URL, default: the same host with /api/jobs): 10 requests per hour, refused ones included; it answers 200 with or without the models.
 const jobsUrl = process.env.JOBS_URL ?? url.replace(/\/score$/, "/jobs");
 const postJobs = (body) => fetch(jobsUrl, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 const jForged = (await postJobs({ cv, id: "job:../../etc/passwd" })).status; // unknown key: 400
