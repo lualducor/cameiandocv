@@ -98,10 +98,10 @@ export const extractRequirements: ExtractFn = (posting, lang, deadline) =>
     return converse(m.system, m.user, EXTRACT_SCHEMA, validateRequirements, lang, deadline, "Delivers the list of requirements of the job posting.", "match");
   }, deadline);
 
-export const findInCv: FindFn = (cv, reqs, lang, deadline) =>
+export const findInCv: FindFn = (cv, reqs, lang, deadline, wanted) =>
   withRetries(() => {
     const m = findMessages(cv, reqs, lang);
-    return converse(m.system, m.user, FIND_SCHEMA, (raw) => validateFound(raw, reqs.length), lang, deadline, "Delivers, for each requirement, the CV line that meets it.", "match");
+    return converse(m.system, m.user, FIND_SCHEMA, (raw) => validateFound(raw, reqs.length), lang, deadline, "Delivers, for each requirement, the CV line that meets it.", "match", undefined, undefined, undefined, undefined, wanted);
   }, deadline);
 
 /** Worst case of matching: the extract call, then MATCH_RUNS finds with MAX_REQUIREMENTS full-length requirements, each up to 1 + MODEL_RETRIES attempts. Checked up front by the route. */

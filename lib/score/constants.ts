@@ -10,8 +10,11 @@ export const TOP_P = 1;
 export const MAX_TOKENS = 3000; // chosen; the answer is about 550 tokens with reasoning off
 export const TIMEOUT_MS = 20000; // chosen
 export const MODEL_RUNS = 3; // 3 (majority)
-export const MODEL_RETRIES = 2; // per vote, on an unusable answer, throttling or a timeout; one cap for all three
+export const MODEL_RETRIES = 2; // per vote, on an unusable answer or a timeout; one cap for both
 export const RETRY_DELAY_MS = 500; // doubles per retry, with jitter
+// The account may send 20 Nova calls a minute. A throttled call did not run: it waits about 1, 2, 4 and then 8 s, each with jitter, and is sent again up to this many times, while a call still fits in the time left.
+export const THROTTLE_RETRIES = 8;
+export const CALL_ROOM_MS = 5000; // a call takes 3 to 5 s
 export const SCORE_DEADLINE_MS = 55000; // chosen: no attempt starts after this, and the last one is cut to the time left; worst case per score is about this
 export const VOTE_STAGGER_MS = 400; // start of vote i = i x this, so three votes do not hit the quota together
 export const MAX_CHARS = 30000; // chosen

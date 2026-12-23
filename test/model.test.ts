@@ -9,7 +9,7 @@ import { EVALUATE_SCHEMA, ScoreError, buildMessages, callModel, knownErrors, val
 import { RUBRIC } from "../lib/score/rubric.ts";
 import { majority, scoreCv } from "../lib/score/score.ts";
 import { prepare } from "../lib/score/text.ts";
-import { answer, toolReply, withBedrock } from "./helpers.ts";
+import { httpError, answer, toolReply, withBedrock } from "./helpers.ts";
 
 const RAW = readFileSync(new URL("../fixtures/cv-5.txt", import.meta.url), "utf8");
 const CV = prepare(RAW);
@@ -252,11 +252,11 @@ test("failed model call logs a short reason line with no CV text, content, key o
   assert.ok(cvWord && lines.every((l) => !l.includes(cvWord) && !l.includes("AKIA") && !l.includes("secreto")));
 });
 
-test("callModel retries an unusable answer and throttling, at most twice (a timeout too), and nothing else", async () => {
+test("callModel retries an unusable answer or a timeout at most twice; throttling has its own eight retries, and nothing else is retried", async () => {
   const quiet = console.error;
   console.error = () => {};
   try {
-    const throttle = () => Object.assign(new Error("slow down"), { name: "ThrottlingException" });
+    const throttle = () => httpError("ThrottlingException", 429);
     let calls = 0;
     const out = await withBedrock(async () => {
       calls++;
@@ -267,13 +267,14 @@ test("callModel retries an unusable answer and throttling, at most twice (a time
     assert.equal(calls, 3);
     assert.equal(out.keywords.level, "alto");
     for (const [name, fail, want] of [
-      ["always throttled", () => { throw throttle(); }, 3],
+      ["always throttled", () => { throw throttle(); }, 9],
+      ["denied", () => { throw httpError("AccessDeniedException", 403); }, 1],
       ["always unusable", async () => toolReply({}), 3],
       ["credentials", () => { throw Object.assign(new Error("x"), { name: "CredentialsProviderError" }); }, 1],
       ["timeout", () => { throw Object.assign(new Error("x"), { name: "TimeoutError" }); }, 3], // a timeout is retried, inside the same cap of 2
     ] as const) {
       let n = 0;
-      await assert.rejects(withBedrock(async () => { n++; return fail(); }, () => callModel(CV)), { status: 502, message: ERROR_MODEL }, name);
+      await assert.rejects(withBedrock(async () => { n++; return fail(); }, () => callModel(CV)), { status: name === "always throttled" ? 503 : 502, message: ERROR_MODEL }, name);
       assert.equal(n, want, name);
     }
   } finally {

@@ -9,7 +9,7 @@ export function rateLimit(limit = 1): number {
 export const RATE_WINDOW_MS = 3_600_000;
 export const RATE_MAX_KEYS = 10_000;
 
-// Paid failures (a 502 after model calls) per visitor per hour; they give the slot back but count here, so nobody loops paid calls for free.
+// Paid failures (a 502 after model calls) per visitor per hour that give the slot back but count here, so nobody loops paid calls for free: the interview, which has one slot. A paid score or match keeps its slot.
 export const FAILED_MAX = 3;
 
 export type RateMap = Map<string, { start: number; count: number; failed: number }>;

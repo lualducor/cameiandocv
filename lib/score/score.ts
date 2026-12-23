@@ -1,8 +1,8 @@
 import { codeCriteria, maxPages } from "./code-criteria.ts";
 import type { CodeResult } from "./code-criteria.ts";
-import { MAX_QUOTES_SHOWN, MODEL_RUNS, MODEL_CRITERIA, SCORE_DEADLINE_MS, VOTE_STAGGER_MS } from "./constants.ts";
+import { MAX_QUOTES_SHOWN, MODEL_RUNS, MODEL_CRITERIA, SCORE_DEADLINE_MS } from "./constants.ts";
 import type { ModelCriterionId } from "./constants.ts";
-import { errorKey, knownErrors, spellingLevel } from "./model.ts";
+import { errorKey, knownErrors, spellingLevel, takeVotes } from "./model.ts";
 import type { CallModel, ModelAnswer, SpellingError } from "./model.ts";
 import { RUBRIC, criterion, criterionText } from "./rubric.ts";
 import { detectLang } from "./lang.ts";
@@ -228,14 +228,7 @@ export async function scoreCv(text: string, deps: { callModel: CallModel; runs?:
   const lang = deps.lang ?? detectLang(prepared) ?? "es"; // the route has already refused a text with no clear language
   const deadline = Date.now() + SCORE_DEADLINE_MS;
   const c = codeCriteria(prepared, lang, deps.year);
-  const runs = deps.runs ?? MODEL_RUNS;
-  const settled = await Promise.allSettled(Array.from({ length: runs }, async (_, i) => {
-    if (i) await new Promise((r) => setTimeout(r, i * Number(process.env.SCORE_STAGGER_MS ?? VOTE_STAGGER_MS)));
-    return deps.callModel(prepared, lang, deadline);
-  }));
-  const done = settled.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
-  if (done.length < Math.min(2, runs)) throw (settled.find((r) => r.status === "rejected") as PromiseRejectedResult).reason; // fewer than 2 calls answered
-  const a = majority(done);
+  const a = majority(await takeVotes(deps.runs ?? MODEL_RUNS, (wanted) => deps.callModel(prepared, lang, deadline, wanted)));
   // Words that are always wrong without their accent count whatever the votes said; a vote that already listed the same error is not counted twice.
   const have = new Set((a.spelling.errors ?? []).map((e) => e.quote.toLowerCase()));
   const errors = [...(a.spelling.errors ?? []), ...knownErrors(prepared, lang).filter((e) => !have.has(e.quote.toLowerCase()))];

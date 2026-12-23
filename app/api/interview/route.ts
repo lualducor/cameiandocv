@@ -20,8 +20,8 @@ function fail(code: ErrorCode, status: number, lang: L, headers: Record<string, 
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
-/** `state.slot`: the interview of the hour this request took. `state.paid` is set once the first model call is taken: only then does a failed first call count toward the failure cap. */
-async function answer(request: Request, ip: string, state: { slot: Slot | null; paid: boolean }): Promise<Response> {
+/** `state.slot`: the interview of the hour this request took. `state.calls`: the model calls that may have run: only with one does a failed interview count toward the failure cap. */
+async function answer(request: Request, ip: string, state: { slot: Slot | null; calls: number }): Promise<Response> {
   const type = request.headers.get("content-type");
   if (type === null || !type.trim().toLowerCase().startsWith("application/json")) return fail("type", 415, "en");
   if (Number(request.headers.get("content-length")) > MAX_BODY_BYTES) return fail("long", 413, "en");
@@ -47,7 +47,11 @@ async function answer(request: Request, ip: string, state: { slot: Slot | null; 
     return fail("secret", 502, lang);
   }
   const now = Date.now();
-  const take = async (keep: number) => { const t = await takeCall(ip, now, keep); if (t.ok) state.paid = true; return t; };
+  const take = async (keep: number) => {
+    const t = await takeCall(ip, now, keep);
+    if (t.ok) state.calls++;
+    return { ...t, giveBack: () => { state.calls--; return t.giveBack(); } };
+  };
   const ctx = contextHash(cv, posting);
   try {
     if (body.interview === undefined && body.answers === undefined) {
@@ -72,9 +76,9 @@ async function answer(request: Request, ip: string, state: { slot: Slot | null; 
 }
 
 async function interview(request: Request, ip: string): Promise<Response> {
-  const state: { slot: Slot | null; paid: boolean } = { slot: null, paid: false };
+  const state: { slot: Slot | null; calls: number } = { slot: null, calls: 0 };
   const res = await answer(request, ip, state);
-  if (!res.ok) await state.slot?.giveBack(state.paid); // the interview was not delivered: the slot comes back (a failure after model calls counts toward the failure cap)
+  if (!res.ok) await state.slot?.giveBack(state.calls > 0); // the interview was not delivered: the slot comes back (a failure after model calls counts toward the failure cap)
   return res;
 }
 

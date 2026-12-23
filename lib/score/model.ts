@@ -1,7 +1,7 @@
 import { BedrockRuntimeClient, ConverseCommand, InvokeModelCommand } from "@aws-sdk/client-bedrock-runtime";
 import {
-  EMBED_DIMENSIONS, EMBED_MODEL_ID, ERROR_MODEL, MAX_FINDINGS_PER_CRITERION, MAX_SPELLING_STRING_CHARS, MAX_SUMMARY_CHARS, MAX_TOKENS, MODEL_CRITERIA, MODEL_ID, MODEL_RETRIES, MODEL_RUNS, RETRY_DELAY_MS,
-  ALWAYS_ACCENTED, ALWAYS_MISSPELLED_EN, DIACRITIC_WORDS, SCORE_DEADLINE_MS, SPELLING_LEVEL_MAX_ERRORS, TAG_EMAIL, TAG_PHONE, TEMPERATURE, TIMEOUT_MS, TOOL_NAME, TOP_P,
+  CALL_ROOM_MS, EMBED_DIMENSIONS, EMBED_MODEL_ID, ERROR_MODEL, MAX_FINDINGS_PER_CRITERION, MAX_SPELLING_STRING_CHARS, MAX_SUMMARY_CHARS, MAX_TOKENS, MODEL_CRITERIA, MODEL_ID, MODEL_RETRIES, MODEL_RUNS, RETRY_DELAY_MS,
+  ALWAYS_ACCENTED, ALWAYS_MISSPELLED_EN, DIACRITIC_WORDS, SCORE_DEADLINE_MS, SPELLING_LEVEL_MAX_ERRORS, TAG_EMAIL, TAG_PHONE, TEMPERATURE, THROTTLE_RETRIES, TIMEOUT_MS, TOOL_NAME, TOP_P, VOTE_STAGGER_MS,
   awsRegion,
 } from "./constants.ts";
 import { reasonOf } from "./errors.ts";
@@ -10,7 +10,7 @@ import type { CvLang } from "./lang.ts";
 import { criterionText } from "./rubric.ts";
 import { breakMarks } from "./text.ts";
 import type { Charge } from "./daily-cap.ts";
-import { actualCost, chargeDaily, embedCost, refundDaily, resetDaily, worstCost, worstEmbedCost } from "./daily-cap.ts";
+import { actualCost, chargeDaily, embedCost, refundDaily, undoCharge, resetDaily, worstCost, worstEmbedCost } from "./daily-cap.ts";
 
 export interface SpellingError {
   quote: string;
@@ -24,15 +24,18 @@ export interface ModelEntry {
 }
 export type ModelAnswer = Record<ModelCriterionId, ModelEntry>;
 // deadline: epoch ms after which no attempt may start (the whole score has one budget)
-export type CallModel = (preparedText: string, lang?: CvLang, deadline?: number) => Promise<ModelAnswer>;
+// wanted: false once the answer is no longer needed, so a throttled call stops waiting
+export type CallModel = (preparedText: string, lang?: CvLang, deadline?: number, wanted?: () => boolean) => Promise<ModelAnswer>;
 
 export class ScoreError extends Error {
   status: number;
   reason: string; // short code for the server log, never model or CV text
-  constructor(status: number, message: string, reason = "") {
+  refused: boolean; // this call did not run: Bedrock refused it, or the day had no room for it and no earlier call of the work ran
+  constructor(status: number, message: string, reason = "", refused = false) {
     super(message);
     this.status = status;
     this.reason = reason;
+    this.refused = refused;
   }
 }
 
@@ -239,46 +242,107 @@ let client: BedrockRuntimeClient | undefined;
 
 /** Reads the environment per request, never at module load. Credentials: default provider chain (profile locally, the environment's role on Amplify). */
 function bedrock(): { client: BedrockRuntimeClient; modelId: string } {
-  client ??= new BedrockRuntimeClient({ region: awsRegion() });
+  client ??= new BedrockRuntimeClient({ region: awsRegion(), maxAttempts: 1 }); // `deliver` sends again: the SDK would do it unseen, on one charge
   return { client, modelId: process.env.BEDROCK_MODEL_ID || MODEL_ID };
 }
 
-const RETRYABLE = /^(invalid|empty|length|timeout|ThrottlingException)$/; // an unusable answer, a timeout or throttling; never a credential error
+const RETRYABLE = /^(invalid|empty|length|timeout)$/; // an unusable answer or a timeout; never a credential error. Throttling has had its retries in `deliver`
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** One Bedrock call, retried up to MODEL_RETRIES times with backoff when the answer fails validation, the call is throttled or it times out; no attempt starts after `deadline`. */
-export const callModel: CallModel = (text, lang = "es", deadline = Date.now() + SCORE_DEADLINE_MS) => withRetries(() => attempt(text, lang, deadline), deadline);
+/** One Bedrock call, retried up to MODEL_RETRIES times with backoff when the answer fails validation or it times out; no attempt starts after `deadline`. */
+export const callModel: CallModel = (text, lang = "es", deadline = Date.now() + SCORE_DEADLINE_MS, wanted) => withRetries(() => attempt(text, lang, deadline, wanted), deadline);
+
+/** 0.5 s doubled `n` times. The jitter keeps the votes from retrying together. */
+const backoff = (n: number) => Number(process.env.SCORE_RETRY_DELAY_MS ?? RETRY_DELAY_MS) * 2 ** n * (0.5 + Math.random());
+
+/** The day had no room for a later call of the same work: an earlier one was paid. */
+export function ranBefore(e: unknown): void {
+  if (e instanceof ScoreError && e.reason === "daily_limit") e.refused = false;
+}
 
 export async function withRetries<T>(run: () => Promise<T>, deadline: number, retries = MODEL_RETRIES): Promise<T> {
-  const base = Number(process.env.SCORE_RETRY_DELAY_MS ?? RETRY_DELAY_MS);
   for (let n = 0; ; n++) {
     try {
       return await run();
     } catch (e) {
+      if (n) ranBefore(e);
       if (n >= retries || !(e instanceof ScoreError) || !RETRYABLE.test(e.reason)) throw e;
-      const wait = base * 2 ** n * (0.5 + Math.random()); // jitter keeps the votes from retrying together
+      const wait = backoff(n);
       if (Date.now() + wait >= deadline) throw e;
       await sleep(wait);
     }
   }
 }
 
-function attempt(text: string, lang: CvLang, deadline: number): Promise<ModelAnswer> {
+/** `runs` votes, started VOTE_STAGGER_MS apart: the answers that came, at least two. Once two are in, a throttled vote is no longer `wanted`. */
+export async function takeVotes<T>(runs: number, vote: (wanted: () => boolean) => Promise<T>): Promise<T[]> {
+  const need = Math.min(2, runs);
+  let done = 0;
+  const settled = await Promise.allSettled(Array.from({ length: runs }, async (_, i) => {
+    if (i) await sleep(i * Number(process.env.SCORE_STAGGER_MS ?? VOTE_STAGGER_MS));
+    const answer = await vote(() => done < need);
+    done++;
+    return answer;
+  }));
+  if (done >= need) return settled.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
+  const errors = settled.flatMap((r) => (r.status === "rejected" ? [r.reason as unknown] : []));
+  const error = errors.find((e) => !(e instanceof ScoreError && e.refused)) ?? errors[0]; // a call that may have run decides: that try was paid
+  if (done) ranBefore(error);
+  throw error;
+}
+
+function attempt(text: string, lang: CvLang, deadline: number, wanted?: () => boolean): Promise<ModelAnswer> {
   const [sys, user] = buildMessages(text, undefined, lang);
-  return converse(sys.content, user.content, EVALUATE_SCHEMA, (input) => validateEvaluate(input, text, lang), lang, deadline);
+  return converse(sys.content, user.content, EVALUATE_SCHEMA, (input) => validateEvaluate(input, text, lang), lang, deadline, undefined, undefined, undefined, undefined, undefined, undefined, wanted);
 }
 
 // Hard cap of Bedrock sends in this process. Unset env = no cap. Check and increment run in one synchronous step, before the charge is awaited, so parallel requests cannot pass it together.
 let sends = 0;
 export const resetSends = () => { sends = 0; resetDaily(); };
-async function takeSend(cost: number, holdId?: string, reserve = 0): Promise<Charge> {
+async function takeSend(cost: number, holdId: string | undefined, reserve: number, first: boolean): Promise<Charge> {
   const limit = Number(process.env.MODEL_CALL_LIMIT);
   if (process.env.MODEL_CALL_LIMIT && Number.isFinite(limit) && sends >= limit) throw unusable("call_limit");
   sends++;
   const charge = await chargeDaily(cost, holdId, undefined, reserve); // every send is charged its worst case before it goes, retries included
   if (charge) return charge;
   sends--;
-  throw new ScoreError(503, ERROR_MODEL, "daily_limit");
+  throw new ScoreError(503, ERROR_MODEL, "daily_limit", first);
+}
+
+/** HTTP status of the answer that an SDK error carries; 0 = no answer. */
+const statusOf = (e: unknown): number => (e as { $metadata?: { httpStatusCode?: number } } | null)?.$metadata?.httpStatusCode ?? 0;
+/** A 4xx answer means the call did not run: throttling (429), access denied (403), a validation error or a quota (400), a model that is not there (404) or not ready (429).
+ *  Not these two, which come while the model runs: ModelTimeoutException (408) and ModelErrorException (424). A 5xx or no answer at all may hide a call that ran. */
+const isRefusal = (status: number) => status >= 400 && status < 500 && status !== 408 && status !== 424;
+/** The server closed the HTTP/2 stream before any work on it (RFC 9113, 8.7), as it can when it ends a connection: the call did not run. Any other stream error may hide one that ran. */
+const isRefusedStream = (e: unknown) => (e as { code?: unknown } | null)?.code === "ERR_HTTP2_STREAM_ERROR" && /\bNGHTTP2_REFUSED_STREAM$/.test((e as Error).message);
+const BROKEN = /^(ECONNRESET|ECONNREFUSED|EPIPE|ETIMEDOUT)$/; // such as a connection kept while the instance was frozen
+
+/** Charges and sends one call. A refusal gives its charge back (a feedback gets its hold back), and a throttled call or a refused stream waits and is sent again until `until`, while it is `wanted`.
+ *  After a broken connection or a 5xx it is sent once more, on a second charge: the first may have run, so its charge stays. */
+async function deliver<T>(tag: string, cost: number, call: () => Promise<T>, until: number, holdId?: string, reserve = 0, wanted = () => true): Promise<{ res: T; charge: Charge }> {
+  let broken = false;
+  for (let n = 1; ; n++) {
+    const charge = await takeSend(cost, holdId, reserve, !broken); // before each send, so what waits holds no budget
+    try {
+      return { res: await call(), charge };
+    } catch (e) {
+      const status = isRefusedStream(e) ? 429 : statusOf(e);
+      if (isRefusal(status)) {
+        await undoCharge(charge);
+        if (status !== 429) throw new ScoreError(502, ERROR_MODEL, reasonOf(e), true);
+        const next = Date.now() + Math.min(backoff(Math.min(n, 4)), until - Date.now()); // the last one goes out at `until`
+        if (n > THROTTLE_RETRIES || Date.now() >= until) throw new ScoreError(503, ERROR_MODEL, "throttled", true);
+        console.info(`${tag}: model_throttled try=${n}`);
+        while (wanted() && Date.now() < next) await sleep(Math.min(200, next - Date.now()));
+        if (!wanted()) throw new ScoreError(503, ERROR_MODEL, "throttled", true);
+      } else {
+        if (broken || !(status >= 500 || BROKEN.test(String((e as { code?: unknown } | null)?.code))) || Date.now() >= until) throw e;
+        broken = true;
+        await sleep(backoff(0));
+      }
+    }
+  }
 }
 
 /** Worst-case cost (micro-dollars) of one send: all the input text, tool name, description and schema, plus the output cap. */
@@ -292,15 +356,14 @@ export function scoreWorstCase(prepared: string, lang: CvLang): number {
   return MODEL_RUNS * (1 + MODEL_RETRIES) * callCost(sys.content, user.content, EVALUATE_SCHEMA, tool, MAX_TOKENS);
 }
 
-/** `tag` starts the log lines (score, match, interview or jobs); `maxTokens` is the output cap of the call; `holdId`: the interview whose held feedback charge this call takes (the feedback only); `reserve`: what the charge must leave in the daily budget. */
-export async function converse<T>(system: string, user: string, schema: object, parse: (input: unknown) => T, lang: CvLang, deadline: number, describe?: string, tag = "score", maxTokens = MAX_TOKENS, holdId?: string, toolName = TOOL_NAME, reserve = 0): Promise<T> {
+/** `tag` starts the log lines (score, match, interview or jobs); `maxTokens` is the output cap of the call; `holdId`: the interview whose held feedback charge this call takes (the feedback only); `reserve`: what the charge must leave in the daily budget; `wanted`: see `deliver`. */
+export async function converse<T>(system: string, user: string, schema: object, parse: (input: unknown) => T, lang: CvLang, deadline: number, describe?: string, tag = "score", maxTokens = MAX_TOKENS, holdId?: string, toolName = TOOL_NAME, reserve = 0, wanted?: () => boolean): Promise<T> {
   let status = 0; // HTTP status of the Bedrock response; 0 = no response
   let finish = "none";
   try {
     const tool = describe ?? (lang === "en" ? "Delivers the evaluation of the CV." : "Entrega la evaluación de la hoja de vida.");
-    const charge = await takeSend(callCost(system, user, schema, tool, maxTokens), holdId, reserve);
     const { client, modelId } = bedrock();
-    const res = await client.send(
+    const { res, charge } = await deliver(tag, callCost(system, user, schema, tool, maxTokens), () => client.send(
       new ConverseCommand({
         modelId,
         system: [{ text: system }],
@@ -313,7 +376,7 @@ export async function converse<T>(system: string, user: string, schema: object, 
         },
       }),
       { abortSignal: AbortSignal.timeout(Math.max(1, Math.min(TIMEOUT_MS, deadline - Date.now()))) },
-    );
+    ), deadline - CALL_ROOM_MS, holdId, reserve, wanted);
     status = res.$metadata.httpStatusCode ?? 0;
     const u = res.usage; // refund the worst-case charge down to the real cost; a response without both token counts keeps the full charge
     if (typeof u?.inputTokens === "number" && typeof u.outputTokens === "number") await refundDaily(charge, actualCost(u.inputTokens, u.outputTokens));
@@ -335,11 +398,10 @@ export async function converse<T>(system: string, user: string, schema: object, 
 /** The Titan vector of `text` (already masked): one call, charged and settled like any other; the charge must leave `reserve` in the daily budget. */
 export async function embed(text: string, deadline: number, reserve = 0): Promise<number[]> {
   try {
-    const charge = await takeSend(worstEmbedCost(text.length), undefined, reserve);
-    const res = await bedrock().client.send(
+    const { res, charge } = await deliver("jobs", worstEmbedCost(text.length), () => bedrock().client.send(
       new InvokeModelCommand({ modelId: EMBED_MODEL_ID, contentType: "application/json", body: JSON.stringify({ inputText: text, dimensions: EMBED_DIMENSIONS, normalize: true }) }),
       { abortSignal: AbortSignal.timeout(Math.max(1, deadline - Date.now())) },
-    );
+    ), deadline - 1000, undefined, reserve);
     const { embedding, inputTextTokenCount: tokens } = JSON.parse(new TextDecoder().decode(res.body));
     if (typeof tokens === "number") await refundDaily(charge, embedCost(tokens));
     console.info(`jobs: embed_ok in=${Number(tokens) || 0}`);

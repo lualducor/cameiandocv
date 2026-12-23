@@ -1,4 +1,5 @@
-import { SCORE_DEADLINE_MS, VOTE_STAGGER_MS } from "../score/constants.ts";
+import { SCORE_DEADLINE_MS } from "../score/constants.ts";
+import { ranBefore, takeVotes } from "../score/model.ts";
 import type { CvLang } from "../score/lang.ts";
 import { carriesContact } from "../score/text.ts";
 import {
@@ -17,7 +18,7 @@ export interface MatchResult {
   fixes: string[]; // fixes[i] belongs to missing[i]
 }
 export type ExtractFn = (posting: string, lang: CvLang, deadline: number) => Promise<Requirement[]>;
-export type FindFn = (cv: string, reqs: Requirement[], lang: CvLang, deadline: number) => Promise<Found[]>;
+export type FindFn = (cv: string, reqs: Requirement[], lang: CvLang, deadline: number, wanted?: () => boolean) => Promise<Found[]>;
 
 /** Whitespace runs become one space and case is dropped; `at[i]` is where character i of the folded text sits in the original. */
 function fold(s: string): { text: string; at: number[] } {
@@ -80,13 +81,7 @@ export async function matchCv(cv: string, posting: string, deps: { extract: Extr
   const deadline = Date.now() + SCORE_DEADLINE_MS;
   const reqs = verifyRequirements(await deps.extract(posting, lang, deadline), posting);
   if (reqs.length === 0) return { lang, percent: null, met: [], missing: [], fixes: [] };
-  const runs = deps.runs ?? MATCH_RUNS;
-  const settled = await Promise.allSettled(Array.from({ length: runs }, async (_, i) => {
-    if (i) await new Promise((r) => setTimeout(r, i * Number(process.env.SCORE_STAGGER_MS ?? VOTE_STAGGER_MS)));
-    return deps.find(cv, reqs, lang, deadline);
-  }));
-  const votes = settled.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
-  if (votes.length < Math.min(2, runs)) throw (settled.find((r) => r.status === "rejected") as PromiseRejectedResult).reason;
+  const votes = await takeVotes(deps.runs ?? MATCH_RUNS, (wanted) => deps.find(cv, reqs, lang, deadline, wanted)).catch((e) => { ranBefore(e); throw e; }); // `extract` ran
   const need = Math.floor(votes.length / 2) + 1;
   const met: MatchResult["met"] = [];
   const missing: MatchResult["missing"] = [];

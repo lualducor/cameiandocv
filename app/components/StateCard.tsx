@@ -6,13 +6,15 @@ import UploadButton from "./UploadButton";
 
 export type Problem =
   | { kind: "rate"; minutes: number | null }
-  | { kind: "daily" | "feedbackDaily" | "busy" | "unavailable" | "network" | "tooLarge" | "unreadable" | "invalid" | "language" }
+  | { kind: "feedbackDaily"; again: boolean } // again: the interview is still valid when a place may be free
+  | { kind: "daily" | "crowded" | "busy" | "unavailable" | "network" | "tooLarge" | "unreadable" | "invalid" | "language" }
   | { kind: "server"; msg: string; lang?: string | null }; // lang: language of msg, when the server said
 
 const ICON: Record<string, React.ReactNode> = {
   rate: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
   daily: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
   feedbackDaily: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
+  crowded: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
   busy: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
   unavailable: <><path d="M7 18h10a4 4 0 0 0 .6-7.95A6 6 0 0 0 6 9.5 4.3 4.3 0 0 0 7 18z" /><path d="M4 4l16 16" /></>,
   network: <><path d="M7 18h10a4 4 0 0 0 .6-7.95A6 6 0 0 0 6 9.5 4.3 4.3 0 0 0 7 18z" /><path d="M4 4l16 16" /></>,
@@ -53,11 +55,11 @@ export function Loading({ t, reading }: { t: Dict; reading: boolean }) {
   );
 }
 
-/** `what`: the limit a 429 is about. */
-export function ProblemCard({ p, what, t, onSample, onRetry, onFile, heading: H = "h1" }: { p: Problem; what: "score" | "match" | "interview"; t: Dict; onSample: () => void; onRetry: () => void; onFile: (f: File) => void; heading?: "h1" | "h2" }) {
+/** `what`: the limit a 429 is about. `example`: the label of the button that opens the stored example. */
+export function ProblemCard({ p, what, example, t, onSample, onRetry, onFile, heading: H = "h1" }: { p: Problem; what: "score" | "match" | "interview"; example?: string; t: Dict; onSample: () => void; onRetry: () => void; onFile: (f: File) => void; heading?: "h1" | "h2" }) {
   const s = t.states;
   const head = p.kind === "rate" ? s.rate.title[what] : p.kind === "server" ? s.server.title : s[p.kind].title;
-  const body = p.kind === "rate" ? s.rate.body(p.minutes) : p.kind === "server" ? p.msg : s[p.kind].body;
+  const body = p.kind === "rate" ? s.rate.body(p.minutes) : p.kind === "server" ? p.msg : p.kind === "feedbackDaily" ? s.feedbackDaily.body(p.again) : s[p.kind].body;
   const pick = p.kind === "tooLarge" || p.kind === "unreadable" || p.kind === "invalid" || p.kind === "language";
   return (
     <div className="state-card" role="alert">
@@ -65,12 +67,12 @@ export function ProblemCard({ p, what, t, onSample, onRetry, onFile, heading: H 
       <H>{head}</H>
       <p className="sec" lang={p.kind === "server" ? (p.lang ?? "es") : undefined}>{body}</p>
       <div className="actions sm">
-        {p.kind === "rate" || p.kind === "daily" || p.kind === "feedbackDaily" ? (
-          <button type="button" className="btn btn-primary" onClick={onSample}>{s.example}</button>
+        {p.kind === "rate" || p.kind === "daily" || (p.kind === "feedbackDaily" && !p.again) ? (
+          <button type="button" className="btn btn-primary" onClick={onSample}>{example ?? s.example}</button>
         ) : (
           <>
             {pick ? <UploadButton primary onFile={onFile}>{s.another}</UploadButton> : <button type="button" className="btn btn-primary" onClick={onRetry}>{s.retry}</button>}
-            <button type="button" className="btn btn-secondary" onClick={onSample}>{s.example}</button>
+            <button type="button" className="btn btn-secondary" onClick={onSample}>{example ?? s.example}</button>
           </>
         )}
       </div>

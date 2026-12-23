@@ -15,7 +15,8 @@ import { rolesOf, showsAsRole } from "../lib/jobs/rank.ts";
 import { scoreWorstCase } from "../lib/score/model.ts";
 import { prepare } from "../lib/score/text.ts";
 import { DAILY_BUDGET_MICRO, RERANKS_PER_DAY, actualCost, canAfford, chargeDaily, embedCost, takeRerank } from "../lib/score/daily-cap.ts";
-import { withBedrock } from "./helpers.ts";
+import { httpError, withBedrock } from "./helpers.ts";
+import { FakeTable, withTable } from "./table-mock.ts";
 
 const CV = readFileSync(new URL("../fixtures/cv-3.txt", import.meta.url), "utf8"); // a sales advisor from Medellín
 const NAMES = Array.from({ length: 25 }, (_, i) => `Asesor comercial ${String.fromCharCode(97 + i)}${String.fromCharCode(97 + i)}${String.fromCharCode(97 + i)}`);
@@ -178,12 +179,12 @@ test("fallbacks: Titan failing leaves the word candidates, still graded; both fa
   assert.deepEqual([r.graded, r.jobs.length], [false, 5]);
 });
 
-test("fallbacks: Nova gets one retry, then the candidates keep their own order", async () => {
+test("fallbacks: Nova gets one retry (eight when throttled, in the time of one attempt), then the candidates keep their own order", async () => {
   serve();
   const once = models({ nova: (_, call) => (call === 1 ? "not a list" : twenty((id, i) => good(id, 20 - i))) });
   assert.equal((await run(once, () => search())).graded, true);
   assert.equal(once.sent.nova.length, 2);
-  for (const [nova, calls] of [[() => [], 2], [() => { throw named("ThrottlingException"); }, 2], [() => { throw named("AccessDeniedException"); }, 1]] as [() => unknown, number][]) {
+  for (const [nova, calls] of [[() => [], 2], [() => { throw httpError("ThrottlingException", 429); }, 9], [() => { throw named("AccessDeniedException"); }, 1]] as [() => unknown, number][]) {
     const m = models({ nova });
     const r = await run(m, () => search());
     assert.deepEqual([r.graded, m.sent.nova.length], [false, calls]);
@@ -213,7 +214,39 @@ test("limits: 3 graded searches an hour per visitor and 30 a day in all; past th
     const day = Date.now();
     for (let i = 0; i < 30; i++) assert.ok(await takeRerank(day));
     assert.equal(await takeRerank(day), false);
-    assert.equal(await takeRerank(day + 86_400_000), true);
+    assert.ok(await takeRerank(day + 86_400_000));
+  });
+});
+
+test("limits: a graded search that Bedrock refused gives its place of the day back; one that ran keeps it, and the count never goes below zero", async () => {
+  serve();
+  const refuse = () => { throw httpError("ThrottlingException", 429); };
+  for (const shared of [true, false]) await withTable(new FakeTable(), async () => {
+    if (!shared) delete process.env.COUNTERS_TABLE;
+    let nova: (user: string, call: number) => unknown = refuse;
+    let call = 0;
+    const m = models({ nova: (user) => nova(user, ++call) });
+    await run(m, async () => {
+      for (let i = 0; i < RERANKS_PER_DAY - 2; i++) assert.ok(await takeRerank());
+      for (let i = 0; i < 4; i++) assert.equal((await search()).graded, false);
+      call = 0;
+      nova = (_, n) => (n === 1 ? "not a list" : refuse());
+      assert.equal((await search()).graded, false); // its first answer was paid
+      nova = () => twenty();
+      assert.deepEqual([(await search()).graded, (await search()).graded], [true, false]);
+      const tomorrow = Date.now() + 86_400_000;
+      const back = await takeRerank(tomorrow);
+      assert.ok(back);
+      await back();
+      await back();
+      for (let i = 0; i < RERANKS_PER_DAY; i++) assert.ok(await takeRerank(tomorrow));
+      assert.equal(await takeRerank(tomorrow), false);
+      const old = await takeRerank(tomorrow + 86_400_000);
+      assert.ok(old);
+      for (let i = 0; i < RERANKS_PER_DAY; i++) assert.ok(await takeRerank(tomorrow + 2 * 86_400_000));
+      await old();
+      assert.equal(await takeRerank(tomorrow + 2 * 86_400_000), false); // each day has its own places
+    });
   });
 });
 

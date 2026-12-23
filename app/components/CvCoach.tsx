@@ -77,7 +77,7 @@ export default function CvCoach() {
       if (e instanceof ScoreError) {
         if (e.kind === "rate") problem({ kind: "rate", minutes: e.retryAfter === null ? null : Math.max(1, Math.ceil(e.retryAfter / 60)) });
         else if (e.kind === "server") problem({ kind: "server", msg: e.message, lang: e.lang });
-        else problem({ kind: e.kind });
+        else if (e.kind !== "feedbackDaily") problem({ kind: e.kind });
       } else problem({ kind: "unreadable" });
     }
   }

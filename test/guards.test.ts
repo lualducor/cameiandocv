@@ -233,9 +233,11 @@ test("route: three delivered scores use the hour; the next upload is 429, and RA
   assert.equal((await post(ip, "")).status, 429); // refused inputs are not looked at once the hour is used
 });
 
-test("route: a 502 gives the slot back, but paid failures stop at the cap", async () => {
+test("route: a paid failure keeps its slot, so no more than three fail in an hour, also in parallel", async () => {
   const ip = "paid-fail";
-  for (let i = 0; i < FAILED_MAX; i++) assert.equal((await down(() => post(ip, CV_OK))).status, 502, `failure ${i + 1}`);
+  for (let i = 0; i < 2; i++) assert.equal((await down(() => post(ip, CV_OK))).status, 502, `failure ${i + 1}`);
+  const rest = await down(() => Promise.all([1, 2, 3].map(() => post(ip, CV_OK))));
+  assert.deepEqual(rest.map((r) => r.status).sort(), [429, 429, 502]);
   const res = await down(() => post(ip, CV_OK));
   assert.equal(res.status, 429);
   assert.ok(Number(res.headers.get("Retry-After")) > 0);

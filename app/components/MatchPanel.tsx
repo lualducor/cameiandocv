@@ -110,7 +110,7 @@ export default function MatchPanel({ cv, t, ui, onAnnounce, pick }: { cv: string
       if (e.kind === "rate") setSt({ s: "problem", p: { kind: "rate", minutes: e.retryAfter === null ? null : Math.max(1, Math.ceil(e.retryAfter / 60)) } });
       else if (e.kind === "server") setSt({ s: "problem", p: { kind: "server", msg: e.message, lang: e.lang } });
       else if (e.kind === "language") setSt({ s: "problem", p: { kind: "server", msg: m.langError, lang: ui } });
-      else setSt({ s: "problem", p: { kind: e.kind } });
+      else if (e.kind !== "feedbackDaily") setSt({ s: "problem", p: { kind: e.kind } });
     }
   }
 

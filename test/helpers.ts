@@ -14,6 +14,9 @@ export function answer(over: Partial<Record<keyof ModelAnswer, string>> = {}): M
   return { keywords: e("keywords"), achievements: e("achievements"), spelling: { ...e("spelling"), errors }, specificity: e("specificity") };
 }
 
+/** An error answer of Bedrock, as the SDK throws it. */
+export const httpError = (name: string, httpStatusCode: number) => Object.assign(new Error(name), { name, $metadata: { httpStatusCode } });
+
 type Send = (input: ConverseCommandInput, options?: { abortSignal?: AbortSignal }) => Promise<unknown>;
 
 /** Replaces the Bedrock client's send for the duration of `run`: no network in unit tests. */

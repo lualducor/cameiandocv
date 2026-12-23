@@ -13,16 +13,18 @@ import type { Problem } from "./StateCard";
 const MAX_ANSWER_CHARS = 1500; // the route's cap
 const MAX_POSTING_CHARS = 30000; // the route's MAX_CHARS
 const TOTAL = 5;
+const HOLD_MS = 20 * 60_000; // the route's: how long other interviews keep the places
 const SHOW_CHARS = 300; // display only: the server already checked the whole quote
 const shown = (q: string) => (q.length > SHOW_CHARS ? `${q.slice(0, SHOW_CHARS).trimEnd()}…` : q);
 
 type Phase = "form" | "starting" | "asking" | "reading" | "done" | "nofeedback";
 
-function toProblem(e: unknown, t: Dict, ui: Lang): Problem {
+function toProblem(e: unknown, t: Dict, ui: Lang, exp = 0): Problem {
   if (!(e instanceof ScoreError)) return { kind: "unavailable" };
   if (e.kind === "rate") return { kind: "rate", minutes: e.retryAfter === null ? null : Math.max(1, Math.ceil(e.retryAfter / 60)) };
   if (e.kind === "server") return { kind: "server", msg: e.message, lang: e.lang };
   if (e.kind === "language") return { kind: "server", msg: t.match.langError, lang: ui };
+  if (e.kind === "feedbackDaily") return { kind: e.kind, again: exp - Date.now() > HOLD_MS };
   return { kind: e.kind };
 }
 
@@ -151,12 +153,16 @@ export default function InterviewPanel({ cv, t, ui, onAnnounce, pick }: { cv: st
     }
   }
 
-  async function send() {
-    if (!iv || !draft.trim()) return;
+  function send() {
+    if (!draft.trim()) return;
     const all = [...answers, draft];
     setAnswers(all);
     setDraft("");
-    if (all.length < TOTAL) return;
+    if (all.length === TOTAL) feedback(all);
+  }
+
+  async function feedback(all: string[]) {
+    if (!iv) return;
     setProblem(null);
     onAnnounce(i.announceReading);
     setPhase("reading");
@@ -166,12 +172,13 @@ export default function InterviewPanel({ cv, t, ui, onAnnounce, pick }: { cv: st
       setPhase("done");
     } catch (e) {
       onAnnounce("");
-      const p = toProblem(e, t, ui);
-      setProblem(p);
+      setProblem(toProblem(e, t, ui, iv.exp));
       setPhase("nofeedback"); // the questions and answers stay on the page
     }
   }
 
+  // these two sent nothing to the model, so the same answers can go again
+  const again = phase === "nofeedback" && (problem?.kind === "feedbackDaily" || problem?.kind === "crowded");
   const busy = phase === "starting" || phase === "reading";
   const asking = phase === "asking" && iv ? iv.questions[answers.length] : null;
   const transcript = phase === "form" || phase === "starting" ? [] : qs.slice(0, phase === "asking" ? answers.length : TOTAL);
@@ -215,7 +222,7 @@ export default function InterviewPanel({ cv, t, ui, onAnnounce, pick }: { cv: st
           </div>
         </form>
       )}
-      {problem && <ProblemCard what="interview" heading="h2" p={problem} t={t} onSample={showExample} onRetry={() => setProblem(null)} onFile={() => {}} />}
+      {problem && <ProblemCard what="interview" heading="h2" p={problem} example={phase === "nofeedback" ? i.exampleLoses : undefined} t={t} onSample={showExample} onRetry={() => (again ? feedback(answers) : setProblem(null))} onFile={() => {}} />}
       {phase === "nofeedback" && <div className="actions sm"><button type="button" className="btn btn-secondary" onClick={reset}>{i.restart}</button></div>}
       {phase === "done" && <Feedback items={shownItems} qs={qs} answers={given} t={ti} lang={live} headingRef={heading} />}
       {phase === "done" && stored && <span className="small">{i.stored}</span>}

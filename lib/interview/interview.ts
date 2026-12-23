@@ -26,12 +26,12 @@ export class InterviewError extends Error {
 
 export interface Interview { id: string; exp: number; sig: string; questions: SignedQuestion[] }
 /** `keep`: calls of the visitor's hour that must stay free after this one. */
-type Taken = { ok: boolean; retryAfter: number };
+type Taken = { ok: boolean; retryAfter: number; giveBack?: () => Promise<void> };
 export type Take = (keep: number) => Taken | Promise<Taken>;
 
 const ALL = Array.from({ length: INTERVIEW_QUESTIONS }, (_, i) => i + 1);
 const CHECK_REASON = /^(invalid|empty|length)$/; // the model answered, but unusably: the retry may fix it, and a template can replace it
-const TRANSPORT_REASON = /^(timeout|ThrottlingException)$/; // retried once, never replaced by a template
+const TRANSPORT_REASON = /^timeout$/; // retried once, never replaced by a template
 
 /**
  * Call 1: the five questions in ONE model call. Code checks all five; the failed ones are asked once more (the single retry of the interview);
@@ -69,6 +69,8 @@ async function ask(a: { cv: string; posting: string; lang: CvLang; ctx: string; 
         if (q !== undefined && checkQuestion(q, TYPES[n - 1], a.lang) === null) good.set(n, q.trim());
       }
     } catch (e) {
+      if (e instanceof ScoreError && e.refused) await t.giveBack?.();
+      if (e instanceof ScoreError && e.reason === "throttled") throw new InterviewError(503, "crowded");
       if (e instanceof ScoreError && e.reason === "daily_limit") {
         if (attempt === 0) throw new InterviewError(503, "daily_limit");
         break; // no room for the retry: templates
@@ -172,7 +174,7 @@ export function buildFeedback(raw: RawItem[], answers: string[], lang: CvLang): 
 const used = new Map<string, number>();
 export const resetUsed = () => used.clear();
 
-/** Call 2: one feedback call, never retried. The call is counted before it is made, and the interview id is marked used before the send, so a replay gets 409 with no send. */
+/** Call 2: one feedback call; only one that did not run is sent again. The call is counted before it is made, and the interview id is marked used before the send, so a replay gets 409 with no send. */
 export async function giveFeedback(a: { id: string; exp: number; cv: string; posting: string; lang: CvLang; questions: SignedQuestion[]; answers: string[]; now: number; take: Take }): Promise<FeedbackItem[]> {
   for (const [k, e] of used) if (e <= a.now) used.delete(k);
   if (used.has(a.id)) throw new InterviewError(409, "interview_used");
@@ -183,7 +185,12 @@ export async function giveFeedback(a: { id: string; exp: number; cv: string; pos
   try {
     return buildFeedback(await askFeedback(a.cv, a.posting, a.lang, qas, a.now + SCORE_DEADLINE_MS, a.id), a.answers, a.lang);
   } catch (e) {
-    if (e instanceof ScoreError && e.reason === "daily_limit") { used.delete(a.id); throw new InterviewError(503, "feedback_daily_limit"); } // the hold was over and the day is full. Nothing was sent, so the interview stays usable until its expiry
+    if (e instanceof ScoreError && (e.refused || e.reason === "daily_limit")) { // nothing ran: the interview stays usable until its expiry, and the call of the hour comes back
+      used.delete(a.id);
+      await t.giveBack?.();
+      if (e.reason === "daily_limit") throw new InterviewError(503, "feedback_daily_limit"); // the hold was over and the day is full
+      if (e.reason === "throttled") throw new InterviewError(503, "crowded"); // a held place is held again
+    }
     throw new InterviewError(502, "feedback_unavailable");
   }
 }

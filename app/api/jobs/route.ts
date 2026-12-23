@@ -3,7 +3,7 @@ import { MAX_BODY_BYTES, readCapped } from "../../../lib/score/body.ts";
 import { errorResponse } from "../../../lib/score/errors.ts";
 import { detectLang } from "../../../lib/score/lang.ts";
 import { canAfford, takeRerank } from "../../../lib/score/daily-cap.ts";
-import { embed, scoreWorstCase } from "../../../lib/score/model.ts";
+import { ScoreError, embed, scoreWorstCase } from "../../../lib/score/model.ts";
 import { clientIp, takeSlot } from "../../../lib/score/rate-limit.ts";
 import type { RateMap } from "../../../lib/score/rate-limit.ts";
 import { prepare } from "../../../lib/score/text.ts";
@@ -76,9 +76,12 @@ export async function POST(request: Request) {
   const vector = vectors ? await embed(wanted, start + EMBED_TIMEOUT_MS, reserve).catch(() => null) : null;
   const near = vectors && vector && nearest(vector, vectors, snap);
   const pool = candidates(seeker, snap, near);
-  const allowed = pool.length > 0 && await canAfford(rerankWorstCase(seeker, pool) + reserve) // before a slot is taken; each charge checks again
+  const place = pool.length > 0 && await canAfford(rerankWorstCase(seeker, pool) + reserve) // before a slot is taken; each charge checks again
     && (await takeSlot("jobs-graded", reranks, ip, start, RERANKS_PER_HOUR)).allowed && await takeRerank();
-  const graded = allowed ? await rerank(seeker, pool, lang, start + SEARCH_DEADLINE_MS, reserve).catch(() => null) : null;
+  const graded = place ? await rerank(seeker, pool, lang, start + SEARCH_DEADLINE_MS, reserve).catch(async (e) => {
+    if (e instanceof ScoreError && e.refused) await place(); // no call ran: another search of the day can be graded
+    return null;
+  }) : null;
   // posting text comes from outside sites: e-mails, phones and markup are removed before it leaves
   const jobs = (graded ?? pool).slice(0, JOBS_MAX).map((p) => ({
     id: p.id, url: p.url, last_seen_at: p.last_seen_at,

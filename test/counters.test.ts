@@ -122,7 +122,7 @@ test("budget: 30 graded searches a day for both instances, also in parallel", as
   await withTable(t, async () => {
     const res = await Promise.all(Array.from({ length: 80 }, (_, i) => both[i % 2].takeRerank(NOW)));
     assert.equal(res.filter(Boolean).length, RERANKS_PER_DAY);
-    assert.equal(await here.takeRerank(NOW + DAY), true);
+    assert.ok(await here.takeRerank(NOW + DAY));
   });
 });
 
@@ -612,7 +612,7 @@ test("interview: its hold ends after 20 minutes, not at the expiry; a later feed
         if (status === 503) {
           const body = await res.json();
           assert.equal(body.code, "feedback_daily_limit");
-          assert.match(body.error, /no feedback for this interview/);
+          assert.match(body.error, /no room for your feedback right now\. Try again in 20 minutes/);
           assert.doesNotMatch(body.error, /tomorrow/);
           here.resetDaily();
           t.items.delete(`day#${Math.floor(NOW / DAY)}`);
@@ -661,9 +661,9 @@ test("every settlement and every give-back is on the table when the answer leave
     assert.deepEqual([t.pending, used(t)], [0, 3 * here.actualCost(1, 1)]);
     await withBedrock(boom, async () => assert.equal((await send(score, CV, "198.51.100.2")).status, 502));
     assert.equal(t.pending, 0);
-    assert.deepEqual([slotOf("score", "198.51.100.2").n.N, slotOf("score", "198.51.100.2").failed.N], ["0", "1"]);
+    assert.equal(slotOf("score", "198.51.100.2").n.N, "1"); // a paid failure keeps its slot
     await withBedrock(boom, async () => assert.equal((await send(match, SAMPLE_CV_TEXT_EN + MATCH_DELIMITER + SAMPLE_POSTING_EN, "198.51.100.2")).status, 502));
-    assert.deepEqual([t.pending, slotOf("match", "198.51.100.2").n.N], [0, "0"]);
+    assert.deepEqual([t.pending, slotOf("match", "198.51.100.2").n.N], [0, "1"]);
     const before = used(t);
     await withBedrock(boom, async () => assert.equal((await send(ask, START, "198.51.100.3")).status, 502));
     assert.equal(t.pending, 0);

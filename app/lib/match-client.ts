@@ -26,6 +26,7 @@ export async function matchPosting(cv: string, posting: string): Promise<MatchRe
     throw new ScoreError("rate", undefined, res.headers.get("retry-after") && Number.isFinite(n) && n > 0 ? n : null);
   }
   if (res.status === 503 && (data as { code?: string } | null)?.code === "daily_limit") throw new ScoreError("daily");
+  if (res.status === 503 && (data as { code?: string } | null)?.code === "crowded") throw new ScoreError("crowded");
   if (res.status === 422) throw new ScoreError("language");
   // 400, 413 and 415 carry a message written by the route, in the language of the CV when it is known.
   if ([400, 413, 415].includes(res.status) && typeof data?.error === "string") throw new ScoreError("server", data.error, null, res.headers.get("content-language"));

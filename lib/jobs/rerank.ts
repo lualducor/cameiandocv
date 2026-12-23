@@ -4,7 +4,7 @@ import { placeGrade } from "./place.ts";
 import type { Seeker } from "./query.ts";
 import type { Posting } from "./snapshot.ts";
 import type { CvLang } from "../score/lang.ts";
-import { callCost, converse, unusable, withRetries } from "../score/model.ts";
+import { ScoreError, callCost, converse, unusable, withRetries } from "../score/model.ts";
 import { breakMarks } from "../score/text.ts";
 
 const TEXT_CHARS = 1200; // the same part of the posting its vector was built from
@@ -75,11 +75,17 @@ const newMark = () => randomBytes(8).toString("hex");
 export const rerankWorstCase = (cv: Seeker, pool: Posting[]): number =>
   callCost(SYSTEM, buildUser(cv, pool, newMark()), SCHEMA, DESCRIBE, MAX_TOKENS);
 
-/** The pool graded by the model in one call; the code orders it and drops poor cards. Throws when no attempt gives a usable answer.
+/** The pool graded by the model in one call; the code orders it and drops poor cards. Throws when no attempt gives a usable answer; the error is `refused` only when no attempt ran.
  *  `reserve`: what each attempt, the retry too, must leave in the daily budget. */
-export const rerank = (cv: Seeker, pool: Posting[], lang: CvLang, deadline: number, reserve: number): Promise<Posting[]> =>
-  withRetries(async () => {
+export const rerank = (cv: Seeker, pool: Posting[], lang: CvLang, deadline: number, reserve: number): Promise<Posting[]> => {
+  let ran = false;
+  return withRetries(async () => {
     const mark = newMark();
     return converse(SYSTEM, buildUser(cv, pool, mark), SCHEMA, (raw) => readAnswer(raw, cv, pool, mark), lang,
-      Math.min(deadline, Date.now() + RERANK_ATTEMPT_MS), DESCRIBE, "jobs", MAX_TOKENS, undefined, TOOL, reserve);
+      Math.min(deadline, Date.now() + RERANK_ATTEMPT_MS), DESCRIBE, "jobs", MAX_TOKENS, undefined, TOOL, reserve).catch((e) => {
+        if (ran && e instanceof ScoreError) e.refused = false;
+        ran = true; // a second attempt follows only an answer or a timeout
+        throw e;
+      });
   }, deadline, RERANK_RETRIES);
+};

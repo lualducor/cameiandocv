@@ -69,6 +69,23 @@ for (const lang of ["en", "es"] as const) {
     await expect(page.locator("[data-criterion]")).toHaveCount(7);
   });
 
+  test(`503 crowded on score, match and interview, ${lang}: each says to try again in a minute`, async ({ page }) => {
+    await page.route(/\/api\/(score|match|interview)$/, (r) => r.fulfill({ status: 503, json: { error: "x", code: "crowded" } }));
+    await page.addInitScript((l) => localStorage.setItem("cameiandocv-lang", l), lang);
+    await page.goto("/");
+    await page.locator("#cv-file").setInputFiles(fixture("cv-ficticio.docx"));
+    const alert = page.locator(".state-card[role=alert]");
+    const text = lang === "en" ? /Many people are using it right now.*Try again in a minute/ : /Muchas personas lo están usando en este momento.*Intenta de nuevo en un minuto/;
+    await expect(alert).toContainText(text);
+    await alert.getByRole("button", { name: COPY[lang].example }).click();
+    await page.getByRole("button", { name: lang === "en" ? "Start the interview" : "Empezar la entrevista" }).click();
+    await expect(alert).toContainText(text);
+    await page.getByLabel(lang === "en" ? "Job posting text" : "Texto de la oferta").fill("We need a junior analyst with SQL and Excel for our sales team.");
+    await page.getByRole("button", { name: lang === "en" ? "Match" : "Comparar", exact: true }).click();
+    await expect(alert).toHaveCount(2);
+    await expect(alert.first()).toContainText(text);
+  });
+
   test(`429 on match and on the interview, ${lang}: each card names its own limit`, async ({ page }) => {
     await page.route(/\/api\/(match|interview)$/, (r) => r.fulfill({ status: 429, headers: { "retry-after": "2520" }, json: { error: "x", retryAfter: 2520 } }));
     await page.addInitScript((l) => localStorage.setItem("cameiandocv-lang", l), lang);

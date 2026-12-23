@@ -1,6 +1,6 @@
 import { ERROR_LANG, MAX_CHARS, MIN_CHARS } from "../../../lib/score/constants.ts";
 import { MAX_BODY_BYTES, readCapped } from "../../../lib/score/body.ts";
-import { dailyResponse, errorResponse, errorText } from "../../../lib/score/errors.ts";
+import { crowdedResponse, dailyResponse, errorResponse, errorText } from "../../../lib/score/errors.ts";
 import { detectLang } from "../../../lib/score/lang.ts";
 import { canAfford } from "../../../lib/score/daily-cap.ts";
 import { ScoreError } from "../../../lib/score/model.ts";
@@ -17,7 +17,7 @@ const matches: RateMap = new Map(); // its own map: a match never uses the visit
 
 const bodyLang = (cv: string): "es" | "en" => detectLang(prepare(cv.slice(0, 5000))) ?? "en";
 
-/** Only a delivered match keeps the visitor's slot; `paid` is set once model calls start. */
+/** A delivered match and a paid failure keep the visitor's slot; `paid`: a model call may have run. */
 async function answer(request: Request, state: { paid: boolean }): Promise<Response> {
   const type = request.headers.get("content-type");
   if (type !== null && !type.trim().toLowerCase().startsWith("text/plain")) return errorResponse("type", 415, "en");
@@ -41,7 +41,9 @@ async function answer(request: Request, state: { paid: boolean }): Promise<Respo
     return Response.json(await matchCv(cv, posting, { extract: extractRequirements, find: findInCv, lang }));
   } catch (e) {
     const err = e instanceof ScoreError ? e : new ScoreError(502, errorText("model", lang));
+    state.paid = !err.refused; // refused in the end (mostly throttling): the try comes back, even if an earlier call of it ran
     if (err.reason === "daily_limit") return dailyResponse(lang);
+    if (err.reason === "throttled") return crowdedResponse(lang);
     return Response.json({ error: err.status === 502 ? errorText("model", lang) : err.message }, { status: err.status, headers: { "Content-Language": lang } });
   }
 }
@@ -54,7 +56,7 @@ async function match(request: Request, ip: string): Promise<Response> {
   }
   const state = { paid: false };
   const res = await answer(request, state);
-  if (!res.ok) await rate.giveBack(state.paid); // refused (400, 413, 415, 422) or failed (502): no match was delivered
+  if (!res.ok && !state.paid) await rate.giveBack(false); // nothing was paid: the input was refused (400, 413, 415, 422), or the calls were. A paid failure keeps its slot
   return res;
 }
 

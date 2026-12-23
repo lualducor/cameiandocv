@@ -97,12 +97,13 @@ test("interview: feedback unavailable keeps every question and answer on the pag
   await expect(page.getByRole("button", { name: "Start the interview" })).toBeVisible();
 });
 
-for (const lang of ["en", "es"] as const) {
-  test(`interview: a late feedback on a full day, ${lang}: the card says so, and the questions and answers stay`, async ({ page }) => {
-    const sample = INTERVIEW_SAMPLES[lang], i = DICT[lang].interview, card = DICT[lang].states.feedbackDaily;
-    await mock(page, (n, _, r) => (n === 1
-      ? r.fulfill({ json: { kind: "questions", lang, interview: interviewOf(lang) } })
-      : r.fulfill({ status: 503, json: { error: "x", code: "feedback_daily_limit" } })));
+for (const lang of ["en", "es"] as const) for (const [code, late] of [["feedback_daily_limit", false], ["feedback_daily_limit", true], ["crowded", false]] as const) {
+  test(`interview: a feedback that did not run (${code}${late ? ", near the expiry" : ""}), ${lang}: the card says so, the answers stay and can be sent again`, async ({ page }) => {
+    const sample = INTERVIEW_SAMPLES[lang], i = DICT[lang].interview, s = DICT[lang].states, again = !late;
+    const card = code === "crowded" ? s.crowded : { title: s.feedbackDaily.title, body: s.feedbackDaily.body(again) };
+    const calls = await mock(page, (n, _, r) => (n === 1
+      ? r.fulfill({ json: { kind: "questions", lang, interview: { ...interviewOf(lang), exp: Date.now() + (late ? 10 : 30) * 60_000 } } })
+      : n === 2 ? r.fulfill({ status: 503, json: { error: "x", code } }) : r.fulfill({ json: { kind: "feedback", lang, items: sample.items } })));
     await page.addInitScript((l) => localStorage.setItem("cameiandocv-lang", l), lang);
     await page.goto("/");
     await page.getByRole("button", { name: lang === "en" ? "See an example" : "Ver un ejemplo" }).click();
@@ -115,8 +116,16 @@ for (const lang of ["en", "es"] as const) {
     await expect(alert).toContainText(card.title);
     await expect(alert).toContainText(card.body);
     await expect(alert).not.toContainText(/tomorrow|mañana/);
+    if (code !== "crowded") await expect(alert.getByText(/20 (minutes|minutos)/)).toHaveCount(again ? 1 : 0);
+    await expect(alert.getByRole("button", { name: i.exampleLoses, exact: true })).toBeVisible();
     await expect(page.locator(".chat-turn")).toHaveCount(5);
     for (const x of sample.qa) await expect(page.locator(".chat")).toContainText(x.answer);
+    const retry = alert.getByRole("button", { name: s.retry, exact: true });
+    if (!again) return expect(retry).toHaveCount(0);
+    await retry.click();
+    await expect(page.getByRole("heading", { level: 3, name: i.feedbackTitle })).toBeVisible();
+    expect(calls).toHaveLength(3);
+    expect(calls[2]).toEqual(calls[1]);
   });
 }
 

@@ -118,7 +118,7 @@ export function askQuestions(cv: string, posting: string, lang: CvLang, ns: numb
   return converse(m.system, m.user, QUESTIONS_SCHEMA, (raw) => validateQuestions(raw, ns), lang, deadline, "Delivers the mock interview questions.", "interview");
 }
 
-/** ONE model call (the caller counts it before): feedback on the five answers. Never retried. */
+/** ONE model call (the caller counts it before): feedback on the five answers. An unusable answer is not retried. */
 export function askFeedback(cv: string, posting: string, lang: CvLang, qas: Qa[], deadline: number, holdId?: string): Promise<RawItem[]> {
   const m = feedbackMessages(cv, posting, lang, qas);
   return converse(m.system, m.user, FEEDBACK_SCHEMA, validateFeedback, lang, deadline, "Delivers the feedback on the interview answers.", "interview", FEEDBACK_MAX_TOKENS, holdId);

@@ -41,7 +41,7 @@ export const MAX_HOLDS = 8;
 
 export const RERANKS_PER_DAY = 30; // job searches ordered by the model, all visitors together
 
-export interface Charge { id: number; day: number; cost: number; shared: boolean } // shared: taken on the table, and settled there
+export interface Charge { id: number; day: number; cost: number; shared: boolean; hold?: string } // shared: taken on the table, and settled there; hold: the interview whose hold it took
 
 const DAY_MS = 86_400_000;
 let nextId = 0;
@@ -120,16 +120,18 @@ export const canAfford = (cost: number, now: number = Date.now()): Promise<boole
     return spent + held + cost <= DAILY_BUDGET_MICRO;
   });
 
-/** Takes one of the day's searches ordered by the model; false when none is left. */
-export const takeRerank = (now: number = Date.now()): Promise<boolean> =>
-  counted(async () => {
+/** Takes one of the day's searches ordered by the model; false when none is left. The function it returns gives the place back where it was taken: the call did not run. */
+export const takeRerank = (now: number = Date.now()): Promise<false | (() => Promise<void>)> =>
+  counted<false | (() => Promise<void>)>(async () => {
     const d = dayOf(now);
-    return (await write(keyOf(d), "SET #exp = :exp ADD #reranks :one", "attribute_not_exists(#reranks) OR #reranks < :max", { ":exp": ttl(d), ":one": 1, ":max": RERANKS_PER_DAY })).ok;
+    const { ok } = await write(keyOf(d), "SET #exp = :exp ADD #reranks :one", "attribute_not_exists(#reranks) OR #reranks < :max", { ":exp": ttl(d), ":one": 1, ":max": RERANKS_PER_DAY });
+    return ok && (async () => void await corrected(() => write(keyOf(d), "ADD #reranks :back", "#reranks > :zero", { ":back": -1, ":zero": 0 }, false)));
   }, () => {
     roll(now);
     if (reranks >= RERANKS_PER_DAY) return false;
     reranks++;
-    return true;
+    const d = day;
+    return async () => { if (day === d && reranks > 0) reranks--; };
   });
 
 /** Charges `cost` and returns the charge, or null when it would pass the budget or leave less than `reserve` of it. Check and charge are one step, so parallel calls cannot pass it together.
@@ -142,13 +144,13 @@ export async function chargeDaily(cost: number, holdId?: string, now: number = D
     if (!own && spent + held + cost + reserve > DAILY_BUDGET_MICRO) return null;
     if (own) { holds.delete(holdId); held -= FEEDBACK_WORST_MICRO; }
     spent += cost;
-    return { id: ++nextId, day, cost, shared: false };
+    return { id: ++nextId, day, cost, shared: false, ...(own && { hold: holdId }) };
   };
   if (holdId !== undefined && holds.has(holdId)) return local(); // held in memory while the table failed: its place is there
   return counted(async () => {
     const d = dayOf(now);
     const own = holdId !== undefined && (await orNoMap(write(keyOf(d), `REMOVE #holds.#${holdId} ADD #used :more`, `attribute_exists(#holds.#${holdId})`, { ":more": cost - FEEDBACK_WORST_MICRO }))).ok;
-    return own || (await add(d, now, cost, DAILY_BUDGET_MICRO - cost - reserve)).ok ? { id: ++nextId, day: d, cost, shared: true } : null;
+    return own || (await add(d, now, cost, DAILY_BUDGET_MICRO - cost - reserve)).ok ? { id: ++nextId, day: d, cost, shared: true, ...(own && { hold: holdId }) } : null;
   }, local);
 }
 export const takeDaily = async (cost: number, holdId?: string, now: number = Date.now()): Promise<boolean> => (await chargeDaily(cost, holdId, now)) !== null;
@@ -167,6 +169,19 @@ export async function refundDaily(c: Charge, actual: number, now: number = Date.
   }
   spent = Math.max(0, spent - r);
   return r;
+}
+
+const REHOLD_MS = 5 * 60_000; // the visitor is asked to try again in a minute
+/** Gives back the whole charge of a call that did not run. One that took an interview's hold becomes the hold again, for REHOLD_MS, so the next try is admitted like this one.
+ *  That can put `used` above the budget by what the hold keeps beyond the charge: only a feedback can spend it. MAX_HOLDS is not asked: the place was this interview's. */
+export async function undoCharge(c: Charge, now: number = Date.now()): Promise<void> {
+  if (!c.hold) return void await refundDaily(c, 0, now);
+  roll(now);
+  if (refunded.has(c.id) || (!c.shared && c.day !== day)) return;
+  refunded.add(c.id);
+  const more = FEEDBACK_WORST_MICRO - c.cost, path = `#holds.#${c.hold}`, until = now + REHOLD_MS;
+  if (c.shared) await corrected(() => write(keyOf(c.day), `SET ${path} = :until ADD #used :more`, `attribute_exists(#holds) AND attribute_not_exists(${path})`, { ":until": until, ":more": more }));
+  else { spent -= c.cost; holds.set(c.hold, until); held += FEEDBACK_WORST_MICRO; }
 }
 
 /** Holds one worst-case feedback charge for interview `id` until `exp`. Nothing is held when the day has no room for it ("full") or MAX_HOLDS interviews wait ("busy"). */
