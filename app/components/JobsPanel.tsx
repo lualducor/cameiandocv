@@ -24,7 +24,7 @@ const longDate = (iso: string, ui: Lang) => {
 async function fetchState(cv: string, role?: string): Promise<State> {
   try {
     const r = await searchJobs(cv, role);
-    return { s: "done", r, old: r.date < bogotaDay(Date.now()) };
+    return { s: "done", r, old: r.date !== bogotaDay(Date.now()) };
   } catch (e) {
     if (e instanceof ScoreError && e.kind === "rate") return { s: "rate", minutes: e.retryAfter === null ? null : Math.max(1, Math.ceil(e.retryAfter / 60)) };
     return { s: "failed" };
@@ -57,7 +57,7 @@ export default function JobsPanel({ cv, stored, t, ui, onPick }: { cv: string; s
   const status = st.s === "working" ? j.working : asking ? question : jobs ? (jobs.length ? j.found(jobs.length) : j.none) : "";
   return (
     <section className="match" aria-labelledby="jobs-title">
-      <h2 id="jobs-title">{done?.old ? j.titleOld : j.title}</h2>
+      <h2 id="jobs-title">{done && !done.old ? j.title : j.titleOld}</h2>
       <p className="sec">{done ? j.lead(longDate(done.r.date, ui)) : j.intro}</p>
       <p className="small" aria-live="polite">{status}</p>
       {st.s === "form" && (

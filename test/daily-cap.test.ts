@@ -214,9 +214,13 @@ test("refund math: actual cost = ceil(in x 0.30 + out x 2.50), refund = charge -
   assert.equal(canAfford(DAILY_BUDGET_MICRO - 2_675 + 1), false);
   resetDaily();
   const big = chargeDaily(CALL_COST)!;
-  assert.equal(refundDaily(big, CALL_COST * 5), 0); // real cost above the charge: no refund, never negative
-  assert.equal(canAfford(DAILY_BUDGET_MICRO - CALL_COST), true);
-  assert.equal(canAfford(DAILY_BUDGET_MICRO - CALL_COST + 1), false);
+  assert.equal(refundDaily(big, CALL_COST * 5), -CALL_COST * 4); // real cost above the charge: the difference is booked
+  assert.equal(canAfford(DAILY_BUDGET_MICRO - CALL_COST * 5), true);
+  assert.equal(canAfford(DAILY_BUDGET_MICRO - CALL_COST * 5 + 1), false);
+  assert.equal(refundDaily(big, CALL_COST * 5), 0); // booked once
+  const over = chargeDaily(CALL_COST)!;
+  refundDaily(over, DAILY_BUDGET_MICRO * 2);
+  assert.equal(takeDaily(1), false); // past the budget: everything is refused
   resetDaily();
   const free = chargeDaily(CALL_COST)!;
   assert.equal(refundDaily(free, 0), CALL_COST); // at most the whole charge
@@ -346,4 +350,16 @@ test("call 1 is refused 503 daily_limit when its hold does not fit, with 0 sends
       }
     });
   } finally { back(); resetDaily(); resetUsed(); }
+});
+
+test("a held feedback is still sent after other calls cost more than the cap; nothing else is", () => {
+  resetDaily();
+  const now = Date.now();
+  assert.equal(holdFeedback("late", now + 1000, now), true);
+  refundDaily(chargeDaily(1_000, undefined, now)!, DAILY_BUDGET_MICRO * 2, now);
+  assert.equal(holdFeedback("new", now + 1000, now), false); // no new interview
+  assert.equal(chargeDaily(1, undefined, now), null);
+  assert.ok(chargeDaily(FEEDBACK_WORST_MICRO, "late", now));
+  assert.equal(chargeDaily(1, "late", now), null); // the hold is used up: a retry is refused
+  resetDaily();
 });

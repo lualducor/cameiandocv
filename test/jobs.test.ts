@@ -59,7 +59,8 @@ test("loader: a good file loads once; a bad or missing file is 'no snapshot' and
     }
     setSnapshotSource(() => { throw new Error("ENOENT"); });
     assert.equal(loadSnapshot(), null);
-    serve([posting("Analista"), posting("Analista", { url: "javascript:alert(1)" }), posting("Analista", { url: "http://x.example" }), posting("  ")]);
+    serve([posting("Analista"), posting("Analista", { url: "javascript:alert(1)" }), posting("Analista", { url: "http://x.example" }), posting("Analista", { url: "https://bank.example@evil.example/login" }), posting("Analista", { url: "https:///bank.example@evil.example/" }),
+      posting("Analista", { url: "https:///evil.example/" }), posting("Analista", { url: "https://:pw@evil.example/" }), posting("Analista", { url: "https://" }), posting("  ")]);
     assert.equal(loadSnapshot()?.postings.length, 1);
   } finally {
     console.error = info;

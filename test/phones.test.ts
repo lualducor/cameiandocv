@@ -36,6 +36,40 @@ for (const k of kept) {
   test(`not a phone: ${k}`, () => assert.ok(!prepare(`Logro ${k} fin`).includes("[TELÉFONO]"), prepare(k)));
 }
 
+// non-breaking, figure, narrow and thin spaces, soft hyphen, every Unicode dash and the minus sign
+const SEPARATORS = ["\u00A0", "\u2007", "\u202F", "\u2009", "\u00AD", "\u058A", "\u2010", "\u2011", "\u2012", "\u2013", "\u2014", "\u2015", "\u2212", "\u2E3A", "\uFE63", "\uFF0D"];
+const code = (s: string) => `U+${s.codePointAt(0)!.toString(16)}`;
+
+test("phones with any space, hyphen or dash are masked, in every shape", () => {
+  for (const s of SEPARATORS) {
+    for (const p of ["300 123 4567", "+57 300 123 4567", "07700 900123", "(415) 555 0132", "+34 612 345 678", "612 345 678", "Phone: 555 0132", "Tel. 601 5551234"]) {
+      const out = prepare(`Contacto ${p.replaceAll(" ", s)} fin`);
+      assert.ok(out.includes("[TELÉFONO]") && !/\d{3}/.test(out), `${code(s)} ${p}: ${out}`);
+    }
+  }
+});
+
+test("year ranges, salary ranges and dates with those separators are not phones", () => {
+  const ranges = ["2019 ~ 2023", "2019~2023", "Cell: 2019~2023", "(2015~2019) (2020~2023)", "$1.750.905~2.000.000", "$ 1.750.905 ~ $ 2.000.000", "Salario: 1.750.905~2.000.000",
+    "Fijo: 1.750.905~2.000.000 pesos", "COP 3.000.000~4.500.000", "$3000000~4000000", "2024~03~12", "2019~03~01 ~ 2021~05~01", "01/02/2020~03/04/2021", "Jan 2019~Present"];
+  // U+00AD is invisible and removed, so it is not a way to write a range
+  for (const s of SEPARATORS.filter((x) => x !== "\u00AD")) {
+    for (const r of ranges.map((x) => x.replaceAll("~", s))) assert.ok(!prepare(`Logro ${r} fin`).includes("[TELÉFONO]"), `${code(s)} ${prepare(r)}`);
+  }
+});
+
+test("phones with tabs, full-width or Arabic digits are masked", () => {
+  for (const p of ["300\t123\t4567", "\uFF13\uFF10\uFF10 \uFF11\uFF12\uFF13 \uFF14\uFF15\uFF16\uFF17", "\u0663\u0660\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667", "\u06F3\u06F0\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7"]) {
+    const out = prepare(`Contacto ${p} fin`);
+    assert.ok(out.includes("[TELÉFONO]"), out);
+  }
+  for (const k of ["2019\t2023", "2019\t-\t2023", "12/03/2024\t2024-03-12", "$\t1.750.905", "Salario:\t1.750.905\t2.000.000", "\uFF12\uFF10\uFF11\uFF19-\uFF12\uFF10\uFF12\uFF13"]) assert.ok(!prepare(k).includes("[TELÉFONO]"), prepare(k));
+});
+
+test("a range of two amounts in millions, tight or spaced, stays visible", () => {
+  for (const r of ["5.000.000–7.000.000", "5.000.000-7.000.000", "5.000.000 — 7.000.000", "1.200.000.000‑1.500.000.000"]) assert.equal(prepare(`Presupuesto de ${r} anual`), `Presupuesto de ${r} anual`);
+});
+
 test("a salary word or a currency on another line does not make a phone money", () => {
   for (const cv of ["Salario\nFijo: 2.345.678", "Contacto: 2.345.678\nCOP 2.500.000", "COP\nContacto 2.345.678"]) assert.ok(!prepare(cv).includes("2.345.678"), cv);
 });

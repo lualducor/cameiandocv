@@ -15,12 +15,23 @@ export function setSnapshotSource(source: () => string = readFile): void {
   cached = undefined;
 }
 
+// https with the host right after the two slashes and no user name, so the link opens the site it seems to name.
+function plainLink(url: string): boolean {
+  if (!/^https:\/\/[^/\\\s@]/.test(url)) return false;
+  try {
+    const { username, password } = new URL(url);
+    return !username && !password;
+  } catch {
+    return false;
+  }
+}
+
 // The file is written by our gated exporter, so only what could hurt a visitor is checked (a `javascript:` link, a card with no title).
 function parse(json: string): Snapshot | null {
   const data = JSON.parse(json);
   if (data?.version !== 1 || !/^\d{4}-\d{2}-\d{2}$/.test(data.snapshot_date) || !Array.isArray(data.postings)) return null;
   const postings = (data.postings as Partial<Posting>[])
-    .filter((p) => String(p?.url).startsWith("https://") && String(p?.title ?? "").trim())
+    .filter((p) => plainLink(String(p?.url)) && String(p?.title ?? "").trim())
     .map((p) => ({
       id: String(p.id), url: String(p.url), employer: String(p.employer ?? ""), title: String(p.title),
       location: String(p.location ?? ""), last_seen_at: String(p.last_seen_at ?? ""), text: String(p.text ?? ""),

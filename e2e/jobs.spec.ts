@@ -88,6 +88,7 @@ test("429 and 503 keep the score; an old date changes the heading", async ({ pag
   await open(page, (n) => n === 1 ? { status: 429, headers: { "retry-after": "600" }, json: { error: "x" } } : n === 2 ? { status: 503, json: { error: "x" } } : { json: { ...LIST, date: "2026-01-02" } });
   await page.locator("#cv-file").setInputFiles(cv);
   await expect(page.getByText("You can search again in 10 minutes.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Recent jobs that fit this CV" })).toBeVisible(); // no list, no date: no "open today"
   await expect(page.getByRole("heading", { level: 1 })).toContainText("out of 100");
   await page.reload();
   await page.locator("#cv-file").setInputFiles(cv);
@@ -104,4 +105,11 @@ test("sample CV: no request until asked; the stored example makes none and has n
   await expect(page.locator(".jobs a, .jobs button")).toHaveCount(0);
   await expect(page.getByText("These are invented postings.")).toBeVisible();
   expect(sent).toHaveLength(0);
+});
+
+test("a list dated after today is not called open today", async ({ page }) => {
+  await open(page, () => ({ json: { ...LIST, date: "2099-01-01" } }));
+  await page.locator("#cv-file").setInputFiles(cv);
+  await expect(page.locator(".jobs > li")).toHaveCount(5);
+  await expect(page.getByRole("heading", { name: "Recent jobs that fit this CV" })).toBeVisible();
 });
