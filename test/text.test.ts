@@ -33,6 +33,32 @@ test("clean: invisible characters, html and blank-line runs", () => {
   assert.equal(clean("x<b>y</b><!-- z -->w"), "xyw");
   assert.equal(clean("a\n\n\n\n\n\nb"), "a\n\n\nb");
   assert.equal(clean("[CORREO] [A_B]"), "(CORREO) (A_B)");
+  assert.equal(clean("a\u00ADb\u200Ec\u200Fd\u061Ce"), "abcde");
+});
+
+test("clean: a run of angle brackets becomes a space and no word is lost; single brackets stay", () => {
+  for (const [raw, want] of [
+    ["<< EXPERIENCIA >>", "  EXPERIENCIA  "], ["<<EXPERIENCIA>>", " EXPERIENCIA "], [">> EXPERIENCIA <<", "  EXPERIENCIA  "], ["<<<Name>>>", " Name "],
+    ["a<<<<1>>2>>b", "a 1 2 b"], ["C++: cout << nombre; cin >> edad; fin", "C++: cout   nombre; cin   edad; fin"], ["a << b\nc\nd >> e", "a   b\nc\nd   e"],
+    ["a<\u200B<1>>b", "a 1 b"], ["x < 3 and y > 2", "x < 3 and y > 2"], ["<", "<"], ["", ""], ["[COR<<1>>REO] [<<CORREO>>]", "[COR 1 REO] [ CORREO ]"],
+  ]) assert.equal(clean(raw), want, raw);
+});
+
+test("clean: whatever the mix of brackets, no mark is left for the prompt builders to delete", () => {
+  const bits = ["<", ">", "<<", ">>", "1", "b", "/", "<b>", "\u200B", "\n", "<!--", "-->"];
+  let seed = 7;
+  for (let i = 0; i < 20_000; i++) {
+    let raw = "";
+    for (let k = 0; k < 12; k++) { seed = (seed * 48_271) % 2_147_483_647; raw += bits[seed % bits.length]; }
+    assert.ok(!/<<|>>/.test(prepare(raw)), JSON.stringify(raw));
+  }
+});
+
+test("marks around a label or between two phones do not hide a phone from the mask", () => {
+  assert.equal(prepare("<< Teléfono >> 604 1234").trim(), "Teléfono   [TELÉFONO]");
+  assert.equal(prepare("3001234567<<casa>>3109876543"), "[TELÉFONO] casa [TELÉFONO]");
+  assert.equal(prepare("601 234 5678<<x>>604 123 4567"), "[TELÉFONO] x [TELÉFONO]");
+  assert.equal(prepare("<<3001234567>> <<ana@correo.example>>"), " [TELÉFONO]   [CORREO] ");
 });
 
 test("normalise: line endings and NFC", () => {

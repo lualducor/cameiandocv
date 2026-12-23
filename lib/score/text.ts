@@ -5,31 +5,51 @@ import type { SectionId } from "./constants.ts";
 
 // The lookbehinds start a match only at the beginning of a run, so a long run is scanned once, not once per position.
 export const EMAIL_RE = /(?<![\p{L}\p{N}._%+-])[\p{L}\p{N}._%+-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/u;
+// Separators between groups are any space, hyphen or dash (\p{Zs}, \p{Pd}, the minus sign): Word and PDF files carry them.
 // Mobile: 10 digits starting with 3, optional +57, separators between groups.
-export const MOBILE_RE = /(?<![\p{N}.,])(?:\+57[ .-]*)?3\d{2}[ .-]?\d{3}[ .-]?\d{4}(?!\p{N})/u;
+export const MOBILE_RE = /(?<![\p{N}.,])(?:\+57[\p{Zs}.\p{Pd}\u2212]*)?3\d{2}[\p{Zs}.\p{Pd}\u2212]?\d{3}[\p{Zs}.\p{Pd}\u2212]?\d{4}(?!\p{N})/u;
 // UK numbers, any grouping: 020 7946 0958, 07700 900123, 0161-496-0123, 07700900123 (10 or 11 digits starting with 0).
-export const UK_PHONE_RE = /(?<![\p{N}.,])0\d{2,4}[ .-]?\d{3,4}[ .-]?\d{3,4}(?!\p{N})/u;
+export const UK_PHONE_RE = /(?<![\p{N}.,])0\d{2,4}[\p{Zs}.\p{Pd}\u2212]?\d{3,4}[\p{Zs}.\p{Pd}\u2212]?\d{3,4}(?!\p{N})/u;
 // A short area or country code in parentheses, then 7 digits: (415) 555-0132, (601) 234 5678, (1) 234 5678.
-export const PAREN_PHONE_RE = /(?<![\p{N}.,])\(\d{1,4}\)[ .-]?\d{3}[ .-]?\d{2}[ .-]?\d{2}(?!\p{N})/u;
+export const PAREN_PHONE_RE = /(?<![\p{N}.,])\(\d{1,4}\)[\p{Zs}.\p{Pd}\u2212]?\d{3}[\p{Zs}.\p{Pd}\u2212]?\d{2}[\p{Zs}.\p{Pd}\u2212]?\d{2}(?!\p{N})/u;
 // International or US style number (English CVs): a "+" country code, "(+57) 1 2345678", or three groups with separators, 10 to 12 digits in all.
-export const INTL_PHONE_RE = /(?<![\p{N}.,])(?:\+\d{1,3}[ .-]?\(?\d{1,4}\)?(?:[ .-]?\d{2,4}){2,3}|\(\+\d{1,3}\)[ .-]?\d(?:[ .-]?\d){6,11}|\(?\d{3}\)?[ .-]\d{3}[ .-]\d{4})(?!\p{N})/u;
+export const INTL_PHONE_RE = /(?<![\p{N}.,])(?:\+\d{1,3}[\p{Zs}.\p{Pd}\u2212]?\(?\d{1,4}\)?(?:[\p{Zs}.\p{Pd}\u2212]?\d{2,4}){2,3}|\(\+\d{1,3}\)[\p{Zs}.\p{Pd}\u2212]?\d(?:[\p{Zs}.\p{Pd}\u2212]?\d){6,11}|\(?\d{3}\)?[\p{Zs}.\p{Pd}\u2212]\d{3}[\p{Zs}.\p{Pd}\u2212]\d{4})(?!\p{N})/u;
 // Anything number-like after a label (tel, teléfono, celular, móvil, whatsapp, phone, mobile, cell): 7 to 15 digits, any grouping or country code.
 const LABELLED_PHONE_RE =
-  /\b(tel[eé]fono|telephone|contacto|contact|llamar|phone|mobile|call|cell|tel|celular|cel|m[oó]vil|whatsapp|fijo|ph|[mt](?=:))\b([^\n\d(+]{0,6})([+(]{0,2}\d[\d ()\-.]{4,22}\d)(?!\p{N})/giu;
+  /\b(tel[eé]fono|telephone|contacto|contact|llamar|phone|mobile|call|cell|tel|celular|cel|m[oó]vil|whatsapp|fijo|ph|[mt](?=:))\b([^\n\d(+]{0,6})([+(]{0,2}\d[\d\p{Zs}()\p{Pd}\u2212.]{4,22}\d)(?!\p{N})/giu;
 // Any run of 9 to 15 digits, grouped by at most two spaces, dots, hyphens or parentheses in a row, with or without "+". Skipped in phoneShape() when it is money, a date or a year range.
-const SHAPE_PHONE_RE = /(?<!\p{N})(?<!\d[.,])\+?\(?\d(?:[ .\-()]{0,2}\d){8,14}\)?(?!\p{N}|[.,]\d)/gu;
+const SHAPE_PHONE_RE = /(?<!\p{N})(?<!\d[.,])\+?\(?\d(?:[\p{Zs}.\p{Pd}\u2212()]{0,2}\d){8,14}\)?(?!\p{N}|[.,]\d)/gu;
 const MONEY_BEFORE_RE = /(?:[$€£¥]|\b(?:usd|cop|eur|mxn|gbp)\$?)\s*$/i;
 const MONEY_AFTER_RE = /^\s*(?:%|usd\b|cop\b|eur\b|mxn\b|gbp\b|pesos|d[oó]lares|dollars|euros)/i;
-const YEAR_RANGE_RE = /^(?:19|20)\d\d[ .-]+(?:19|20)\d\d$/;
+const YEAR_RANGE_RE = /^(?:19|20)\d\d[\p{Zs}.\p{Pd}\u2212]+(?:19|20)\d\d$/u;
+// Salaries: one or more amounts in millions ("1.750.905", "1'750.905 - 2.000.000"), perhaps with the weekly hours that follow, "(44".
+const AMOUNTS_RE = /^\d{1,3}(?:[.,']\d{3}){2}(?:[\p{Zs}\p{Pd}\u2212]{1,3}\d{1,3}(?:[.,']\d{3}){2})*(?:\p{Zs}\(\d{1,2})?$/u;
+const CURRENCY_BEFORE_RE = /(?:\$|\bcop)[^\S\n]*$/i;
+const CURRENCY_AFTER_RE = /^[^\S\n]*(?:cop\b|pesos\b|smm?lv\b)/i;
+const SALARY_BEFORE_RE = /\b(?:salario|sueldo|salary)(?:[^\S\n]+(?:base|b[aá]sico|fijo|mensual))*[^\S\n]*:?[^\S\n]*$/i;
+// Labels that are also ordinary words ("Salario fijo", "call center"); after "tel", "cel" or "phone" a number is always a phone.
+const LOOSE_LABEL_RE = /^(?:fijo|contacto?|call)$/i;
+
+function isSalary(run: string, before: string, after: string): boolean {
+  if (CURRENCY_BEFORE_RE.test(before) && /^\d{7,9}$/.test(run)) return true; // $1750905
+  return AMOUNTS_RE.test(run) && (CURRENCY_BEFORE_RE.test(before) || CURRENCY_AFTER_RE.test(after) || SALARY_BEFORE_RE.test(before));
+}
 
 export function normalise(text: string): string {
-  return text.replace(/\r\n?/g, "\n").normalize("NFC");
+  // tabs, and full-width or Arabic digits, are written as spaces and ASCII digits, so a phone typed with them is masked
+  return text.replace(/\r\n?/g, "\n").replace(/\t/g, " ").replace(/[\uFF10-\uFF19\u0660-\u0669\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) & 15)).normalize("NFC");
 }
+
+// Two or more "<" or ">" become a space and the text around stays. So no text can forge or close the delimiters of the prompt,
+// and the prompt builders find no <<...>> to delete, which could join digits that the mask saw apart.
+const MARK_RE = /<{2,}|>{2,}/g;
 
 export function clean(text: string): string {
   return text
-    .replace(/[​-‍⁠﻿‪-‮⁦-⁩]/g, "")
+    .replace(/[\u00AD\u061C\u200E\u200F​-‍⁠﻿‪-‮⁦-⁩]/g, "")
+    .replace(MARK_RE, " ") // before the tags, or "<<Name>>" would lose its word
     .replace(/<!--[\s\S]*?-->|<\/?[a-zA-Z][^<>]*>/g, "")
+    .replace(MARK_RE, " ")
     .replace(/\n(?:[ \t]*\n){3,}/g, "\n\n\n")
     .replace(/\[([\p{Lu}_]+)\]/gu, "($1)");
 }
@@ -41,17 +61,22 @@ export function redact(text: string): string {
     .replace(new RegExp(UK_PHONE_RE.source, "gu"), TAG_PHONE)
     .replace(new RegExp(PAREN_PHONE_RE.source, "gu"), TAG_PHONE)
     .replace(new RegExp(INTL_PHONE_RE.source, "gu"), TAG_PHONE)
-    .replace(LABELLED_PHONE_RE, (m, label: string, sep: string, run: string) => {
+    .replace(LABELLED_PHONE_RE, (m, label: string, sep: string, run: string, off: number, all: string) => {
+      const at = off + m.length - run.length;
+      if (LOOSE_LABEL_RE.test(label) && isSalary(run, all.slice(Math.max(0, at - 40), at), all.slice(off + m.length, off + m.length + 12))) return m;
       const digits = run.replace(/\D/g, "").length;
-      return digits >= 7 && digits <= 15 && !YEAR_RANGE_RE.test(run) ? `${label}${sep}${TAG_PHONE}` : m;
+      return digits >= 7 && !YEAR_RANGE_RE.test(run) ? `${label}${sep}${TAG_PHONE}` : m;
     })
-    .replace(SHAPE_PHONE_RE, (m, off: number, all: string) => (isOtherNumber(m, all.slice(Math.max(0, off - 6), off), all.slice(off + m.length, off + m.length + 12)) ? m : TAG_PHONE));
+    .replace(SHAPE_PHONE_RE, (m, off: number, all: string) => {
+      const before = all.slice(Math.max(0, off - 40), off), after = all.slice(off + m.length, off + m.length + 12);
+      return isSalary(m, before, after) || isOtherNumber(m, before.slice(-6), after) ? m : TAG_PHONE;
+    });
 }
 
 // Money, a date or a year range; in doubt a 9 to 15 digit run is a phone (a masked id costs nothing, a leaked phone does).
 function isOtherNumber(run: string, before: string, after: string): boolean {
   if (MONEY_BEFORE_RE.test(before) || MONEY_AFTER_RE.test(after)) return true;
-  if (/^\d{1,3}(?:[.]\d{3}){2,}$/.test(run)) return true; // 1.200.000.000
+  if (/^\d{1,3}(?:\.\d{3}){2,}(?:\p{Zs}*\p{Pd}\p{Zs}*\d{1,3}(?:\.\d{3}){2,})?$/u.test(run)) return true; // 1.200.000.000, 5.000.000–7.000.000
   const groups = run.match(/\d+/g) ?? [];
   return groups.some((g) => /^(?:19|20)\d\d$/.test(g)) && groups.every((g) => g.length <= 2 || /^(?:19|20)\d\d$/.test(g));
 }

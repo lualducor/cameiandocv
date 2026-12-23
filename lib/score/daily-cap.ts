@@ -35,7 +35,7 @@ const DAY_MS = 86_400_000;
 let day = -1; // UTC day number; only moves forward, so a clock stepping back does not reset the spend
 let spent = 0;
 let nextId = 0;
-const refunded = new Set<number>(); // charge ids already refunded today
+const refunded = new Set<number>(); // charge ids already settled today
 // Per-interview feedback holds: id -> expiry. Each holds one worst-case feedback charge from the budget until the feedback is sent or the interview expires.
 const holds = new Map<string, number>();
 let held = 0;
@@ -55,23 +55,25 @@ export function canAfford(cost: number, now: number = Date.now()): boolean {
 }
 
 /** Charges `cost` and returns the charge, or null when it would pass the budget. Check and charge in one synchronous step, so parallel calls cannot pass it together.
- *  With `holdId` (the interview's feedback) the interview's hold is released first and the charge takes its place, so a held feedback is always admitted. */
+ *  With `holdId` (the interview's feedback) the interview's hold is released first and the charge takes its place, so a held feedback is always admitted,
+ *  even after other calls cost more than their charge. The hold is gone after that one send: a retry is checked like any call. */
 export function chargeDaily(cost: number, holdId?: string, now: number = Date.now()): Charge | null {
   roll(now);
   const own = holdId !== undefined && holds.has(holdId);
-  if (spent + held - (own ? FEEDBACK_WORST_MICRO : 0) + cost > DAILY_BUDGET_MICRO) return null;
+  if (!own && spent + held + cost > DAILY_BUDGET_MICRO) return null;
   if (own) { holds.delete(holdId); held -= FEEDBACK_WORST_MICRO; }
   spent += cost;
   return { id: ++nextId, day, cost };
 }
 export const takeDaily = (cost: number, holdId?: string, now: number = Date.now()): boolean => chargeDaily(cost, holdId, now) !== null;
 
-/** Gives back `cost - actual` (never below 0, never above the charge), once per charge, to the day of the charge; a no-op when that day is over. Returns what it refunded. */
+/** Settles a charge to the real cost, once, on the day of the charge (a no-op when that day is over): gives back what was not used (at most the charge)
+ *  or books what it cost above the charge, which may pass the budget and so refuses later calls. Returns what it gave back, negative when it booked more. */
 export function refundDaily(c: Charge, actual: number, now: number = Date.now()): number {
   roll(now);
   if (!Number.isFinite(actual) || c.day !== day || refunded.has(c.id)) return 0;
   refunded.add(c.id);
-  const r = Math.min(Math.max(c.cost - actual, 0), c.cost);
+  const r = Math.min(c.cost - actual, c.cost);
   spent = Math.max(0, spent - r);
   return r;
 }

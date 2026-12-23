@@ -44,7 +44,27 @@ test("visitor IP: a forged first x-forwarded-for entry does not change the bucke
 test("visitor IP: cloudfront-viewer-address wins, IPv4 and IPv6 forms", () => {
   const h = (v: string) => new Headers({ "cloudfront-viewer-address": v, "x-forwarded-for": "9.9.9.9, 8.8.8.8", "x-real-ip": "7.7.7.7" });
   assert.equal(clientIp(h("1.2.3.4:5678")), "1.2.3.4");
-  assert.equal(clientIp(h("[2001:db8::1]:5678")), "2001:db8::1");
+  assert.equal(clientIp(h("[2001:db8::1]:5678")), "2001:db8:0:0::/64");
+});
+
+test("visitor IP: IPv6 is its /64 in every form; IPv4 inside IPv6 is the IPv4 address", () => {
+  const viewer = (v: string) => clientIp(new Headers({ "cloudfront-viewer-address": v }));
+  const xff = (v: string) => clientIp(new Headers({ "x-forwarded-for": v }));
+  const net = "2001:db8:1:2::/64";
+  for (const v of ["2001:db8:1:2::1", "2001:0DB8:0001:0002:ffff:ffff:ffff:ffff", "2001:db8:1:2:3:4:5:6"]) {
+    assert.equal(xff(v), net, v);
+    assert.equal(viewer(`${v}:46532`), net, v);
+    assert.equal(viewer(`[${v}]:46532`), net, v);
+  }
+  assert.notEqual(xff("2001:db8:1:3::1"), net);
+  assert.equal(viewer("2001:db8::5:6:7:8:46532"), "2001:db8:0:0::/64"); // the port does not shift the groups
+  for (const v of ["::ffff:1.2.3.4", "::FFFF:0102:0304", "0:0:0:0:0:ffff:1.2.3.4", "0000:0000:0000:0000:0000:ffff:0102:0304"]) {
+    assert.equal(xff(v), "1.2.3.4", v);
+    assert.equal(viewer(v), "1.2.3.4", v);
+    assert.equal(viewer(`${v}:46532`), "1.2.3.4", v);
+    assert.equal(viewer(`[${v}]:46532`), "1.2.3.4", v);
+  }
+  assert.equal(xff("1.2.3.4:5678"), "1.2.3.4");
 });
 
 test("map is capped at 10 000 keys, oldest dropped", () => {

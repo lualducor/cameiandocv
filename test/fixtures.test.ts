@@ -4,7 +4,7 @@ import test from "node:test";
 import { codeCriteria } from "../lib/score/code-criteria.ts";
 import { detectLang } from "../lib/score/lang.ts";
 import { scoreCv } from "../lib/score/score.ts";
-import { prepare } from "../lib/score/text.ts";
+import { headingOf, prepare } from "../lib/score/text.ts";
 import { answer } from "./helpers.ts";
 
 const read = (f: string) => readFileSync(new URL(`../fixtures/${f}`, import.meta.url), "utf8");
@@ -42,6 +42,19 @@ for (const name of NAMES) {
     }
   });
 }
+
+test("headings decorated with angle marks keep every code result, and one stray mark too", () => {
+  let decorated = 0;
+  for (const name of NAMES) {
+    const raw = read(`${name}.txt`), lang = detectLang(prepare(raw))!, plain = codeCriteria(prepare(raw), lang, 2026);
+    const headings = (f: (h: string) => string) => raw.split("\n").map((l) => (headingOf(l) ? f(l.trim()) : l)).join("\n");
+    if (headings((h) => `<<${h}>>`) !== raw) decorated++;
+    for (const text of [headings((h) => `<< ${h} >>`), headings((h) => `<<${h}>>`), headings((h) => `>> ${h} <<`), raw.replace("\n", "\n<<") + ">>"]) {
+      assert.deepEqual(codeCriteria(prepare(text), lang, 2026), plain, name);
+    }
+  }
+  assert.ok(decorated >= 10, `${decorated}`); // cv-1 has no headings
+});
 
 test("fixtures hit every code deduction key and the zero-deduction case", () => {
   const seen = new Set<string>();

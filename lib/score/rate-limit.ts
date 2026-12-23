@@ -1,3 +1,5 @@
+import { isIP } from "node:net";
+
 // The RATE_LIMIT override exists so the stability and guard scripts can run locally; production leaves it unset.
 export function rateLimit(): number {
   const n = Number(process.env.RATE_LIMIT);
@@ -39,16 +41,29 @@ export function release(map: RateMap, ip: string, paid: boolean): void {
   if (paid) entry.failed++;
 }
 
-// "1.2.3.4:5678" or "[2001:db8::1]:5678" -> the address alone.
+// The visitor's key: IPv4 written inside IPv6 is that IPv4; other IPv6 is its /64, since one line holds a whole one.
+function network(ip: string): string {
+  if (isIP(ip) !== 6) return ip;
+  const short = new URL(`http://[${ip.split("%")[0]}]`).hostname.slice(1, -1); // canonical: hex groups, one "::"
+  const [head, tail] = short.split("::").map((part) => (part ? part.split(":") : []));
+  const g = tail ? [...head, ...Array<string>(8 - head.length - tail.length).fill("0"), ...tail] : head;
+  if (g.slice(0, 6).join(":") !== "0:0:0:0:0:ffff") return `${g.slice(0, 4).join(":")}::/64`;
+  return g.slice(6).flatMap((x) => [parseInt(x, 16) >> 8, parseInt(x, 16) & 255]).join(".");
+}
+
+// "1.2.3.4:5678", "[2001:db8::1]:5678" or "2001:db8::1:5678" -> the visitor's key.
 function viewerIp(v: string): string {
-  const close = v.indexOf("]");
-  if (v.startsWith("[") && close > 0) return v.slice(1, close);
-  return v.split(":").length === 2 ? v.slice(0, v.indexOf(":")) : v;
+  if (v.startsWith("[") && v.includes("]")) return network(v.slice(1, v.indexOf("]")));
+  const whole = network(v);
+  if (isIP(v) === 6 && isIP(whole) === 4) return whole; // "::ffff:102:304" ends in digits but has no port
+  const address = /^(.*):\d+$/.exec(v)?.[1];
+  return address && isIP(address) ? network(address) : whole;
 }
 
 // The client can write the first x-forwarded-for entry; the proxy appends the last one.
 export function clientIp(headers: Headers): string {
   const viewer = headers.get("cloudfront-viewer-address")?.trim();
   if (viewer) return viewerIp(viewer);
-  return headers.get("x-forwarded-for")?.split(",").pop()?.trim() || headers.get("x-real-ip")?.trim() || "unknown";
+  const ip = headers.get("x-forwarded-for")?.split(",").pop()?.trim() || headers.get("x-real-ip")?.trim();
+  return ip ? viewerIp(ip) : "unknown";
 }
