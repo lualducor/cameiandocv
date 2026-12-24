@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Dict } from "../lib/i18n";
 import UploadButton from "./UploadButton";
 
@@ -29,6 +29,8 @@ const SLOW_AFTER_MS = 15_000;
 const DAY_MS = 86_400_000;
 
 export function Loading({ t, reading }: { t: Dict; reading: boolean }) {
+  const title = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { title.current?.focus(); }, []); // the button that started this is gone
   const [slow, setSlow] = useState(false);
   useEffect(() => {
     if (reading) return;
@@ -41,7 +43,7 @@ export function Loading({ t, reading }: { t: Dict; reading: boolean }) {
   ];
   return (
     <div className="state-card" aria-busy="true">
-      <h1>{t.states.loading.title}</h1>
+      <h1 ref={title} tabIndex={-1}>{t.states.loading.title}</h1>
       <ol className="load-steps">
         {steps.map((s) => (
           <li key={s.text} className={s.on ? "on" : s.done ? "ok" : "wait"}>
@@ -59,6 +61,16 @@ export function Loading({ t, reading }: { t: Dict; reading: boolean }) {
 /** `what`: the limit a 429 is about. `onRetry`: left out when trying again cannot work. `example`: the label of the button that opens the stored example. */
 export function ProblemCard({ p, what, example, t, onSample, onRetry, onFile, heading: H = "h1" }: { p: Problem; what: "score" | "match" | "interview"; example?: string; t: Dict; onSample: () => void; onRetry?: () => void; onFile: (f: File) => void; heading?: "h1" | "h2" }) {
   const s = t.states;
+  const card = useRef<HTMLDivElement>(null), title = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    const writing = document.activeElement;
+    if (writing?.matches("textarea, input[type=text]")) {
+      writing.scrollIntoView({ block: "nearest" }); // in another section, which this card may have pushed down; the alert is still announced
+      return; // never the call's value: Chrome gives a Promise, and React would call it as the clean-up
+    }
+    title.current?.focus({ preventScroll: true });
+    card.current?.scrollIntoView({ block: "nearest" }); // the whole card, with its buttons
+  }, [p]);
   const [reset] = useState(() => (Math.floor(Date.now() / DAY_MS) + 1) * DAY_MS); // the day of the budget begins at 00:00 UTC
   const wait = p.kind === "rate" && p.again ? (p.minutes ?? 60) * 60_000 : 0; // the same answers can go again, but not before
   const [waiting, setWaiting] = useState(wait > 0);
@@ -69,12 +81,12 @@ export function ProblemCard({ p, what, example, t, onSample, onRetry, onFile, he
     return () => clearInterval(id);
   }, [wait]);
   const head = p.kind === "rate" ? s.rate.title[what] : p.kind === "server" ? s.server.title : s[p.kind].title;
-  const body = p.kind === "rate" ? s.rate.body(p.minutes) : p.kind === "server" ? p.msg : p.kind === "feedbackDaily" ? s.feedbackDaily.body(p.again) : p.kind === "daily" ? s.daily.body(new Date(reset).toLocaleDateString(t.htmlLang, { weekday: "long" }), new Date(reset).toLocaleTimeString(t.htmlLang, { hour: "numeric", minute: "2-digit" })) : s[p.kind].body;
+  const body = p.kind === "rate" ? (wait && !waiting ? s.rate.now : s.rate.body(p.minutes)) : p.kind === "server" ? p.msg : p.kind === "feedbackDaily" ? s.feedbackDaily.body(p.again) : p.kind === "daily" ? s.daily.body(new Date(reset).toLocaleDateString(t.htmlLang, { weekday: "long" }), new Date(reset).toLocaleTimeString(t.htmlLang, { hour: "numeric", minute: "2-digit" })) : s[p.kind].body;
   const pick = p.kind === "tooLarge" || p.kind === "unreadable" || p.kind === "invalid" || p.kind === "language";
   return (
-    <div className="state-card" role="alert">
+    <div ref={card} className="state-card" role="alert">
       <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">{ICON[p.kind]}</svg>
-      <H>{head}</H>
+      <H ref={title} tabIndex={-1}>{head}</H>
       <p className="sec" lang={p.kind === "server" ? (p.lang ?? "es") : undefined}>{body}</p>
       <div className="actions sm">
         {p.kind === "daily" || ((p.kind === "rate" || p.kind === "feedbackDaily") && !p.again) ? (

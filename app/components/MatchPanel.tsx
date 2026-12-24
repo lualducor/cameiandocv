@@ -70,6 +70,7 @@ export default function MatchPanel({ cv, t, ui, onAnnounce, pick }: { cv: string
   const [st, setSt] = useState<State>({ s: "form" });
   const [posting, setPosting] = useState("");
   const heading = useRef<HTMLHeadingElement>(null);
+  const go = useRef<HTMLButtonElement>(null);
   const m = t.match;
   const title = useRef<HTMLHeadingElement>(null);
   // a job card fills the box and drops the earlier result, which belongs to another posting; ignored while a match runs
@@ -96,8 +97,10 @@ export default function MatchPanel({ cv, t, ui, onAnnounce, pick }: { cv: string
     setSt({ s: "result", r: MATCH_SAMPLES[ui].result, stored: true });
   }
 
+  const busy = st.s === "working";
   async function run() {
-    if (!posting.trim()) return;
+    if (busy) return;
+    if (!posting.trim()) return setSt({ s: "form" }); // "Try again" with an emptied box
     onAnnounce(m.announceWorking);
     setSt({ s: "working" });
     try {
@@ -114,7 +117,6 @@ export default function MatchPanel({ cv, t, ui, onAnnounce, pick }: { cv: string
     }
   }
 
-  const busy = st.s === "working";
   return (
     <section className="match" aria-labelledby="match-title">
       <h2 id="match-title" ref={title} tabIndex={-1}>{m.title}</h2>
@@ -123,12 +125,12 @@ export default function MatchPanel({ cv, t, ui, onAnnounce, pick }: { cv: string
         <label htmlFor="posting">{m.label}</label>
         <textarea id="posting" rows={8} maxLength={MAX_POSTING_CHARS} value={posting} placeholder={m.placeholder} disabled={busy} onChange={(e) => setPosting(e.target.value)} />
         <div className="actions sm">
-          <button type="submit" className="btn btn-primary" disabled={busy || !posting.trim()} aria-busy={busy}>{m.button}</button>
+          <button ref={go} type="submit" className="btn btn-primary" disabled={!posting.trim()} aria-disabled={busy} aria-busy={busy}>{m.button}</button>
           <button type="button" className="btn btn-secondary" disabled={busy} onClick={showExample}>{m.example}</button>
         </div>
       </form>
       {busy && <p className="small" role="status">{m.working}</p>}
-      {st.s === "problem" && <ProblemCard what="match" heading="h2" p={st.p} t={t} onSample={showExample} onRetry={() => setSt({ s: "form" })} onFile={() => {}} />}
+      {st.s === "problem" && <ProblemCard what="match" heading="h2" p={st.p} t={t} onSample={showExample} onRetry={st.p.kind === "server" ? undefined : () => { go.current?.focus(); run(); }} onFile={() => {}} />}
       {st.s === "result" && <Card key={st.stored ? `sample-${ui}` : "live"} r={st.stored ? MATCH_SAMPLES[ui].result : st.r} stored={st.stored} t={t} ui={ui} headingRef={heading} />}
     </section>
   );

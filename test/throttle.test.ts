@@ -76,6 +76,20 @@ test("a call that Bedrock refused gives its whole charge back; one that may have
   });
 });
 
+test("two votes in: a slow third is waited for a short time, and its answer still counts when it comes in it", async () => {
+  const vote = (ms: number) => { let i = 0; return async () => { const n = ++i; if (n === 3) await new Promise((r) => setTimeout(r, ms).unref()); return n; }; };
+  const prev = process.env.SCORE_STAGGER_MS;
+  process.env.SCORE_STAGGER_MS = "0";
+  try {
+    const start = performance.now();
+    assert.deepEqual(await takeVotes(3, vote(3000), 50), [1, 2]);
+    assert.ok(performance.now() - start < 1500);
+    assert.deepEqual(await takeVotes(3, vote(20), 2000), [1, 2, 3]);
+  } finally {
+    if (prev === undefined) delete process.env.SCORE_STAGGER_MS; else process.env.SCORE_STAGGER_MS = prev;
+  }
+});
+
 test("the SDK never sends a call again by itself: it would be unseen, on one charge", async () => {
   const proto = BedrockRuntimeClient.prototype as unknown as { send: unknown };
   let attempts = 0;

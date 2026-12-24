@@ -70,8 +70,20 @@ test("experienceYears: a sub-heading inside a job does not hide the older jobs",
   }
   assert.equal(years("Proyectos:\nPortal de pagos\nCajera, 2014"), 12); // a job with a single year
   assert.equal(years("Habilidades\nOffice 2010, Windows 2000\nCertificaciones\nSENA, 2015"), 3); // the years of a skill are not jobs
+  for (const h of ["Certifications", "Courses", "Achievements", "Additional Information", "Cursos y certificaciones", "Logros"]) { // a certificate or a course is not a job, a range after it is
+    assert.equal(years(`${h}\nTEFL Certificate, 2005`), 3, h);
+    assert.equal(years(`${h}\nDiplomado en ventas, 2001 - 2003\nCurso de caja\n1999`), 3, h);
+    assert.equal(years(`${h}\nTEFL Certificate, 2005\nCajera, 2010 - 2014`), 16, h);
+  }
   assert.equal(years("Proyectos\nPortal\nFormación\nUniversidad, 2008 - 2012"), 3);
   assert.ok(isReverseOrder(lines("Experiencia\nJefa, 2018 - 2022\nCertificaciones\nAWS, 2023 - 2026"), 2026));
+});
+
+test("experienceYears: a workplace or a job title with a course word is a job, a course is not", () => {
+  const years = (t: string) => experienceYears(lines(`Experiencia\nCajera, 2019 - 2022\n${t}`), 2026);
+  for (const t of ["Logros:\nMecánico\nTaller Automotriz Ficticio\n2008 - 2020", "Proyectos:\nMecánico\nTaller Automotriz Ficticio\n2008 - 2020", "Achievements:\nCertified Nursing Assistant, Sample Clinic, 2008 - 2020",
+    "Achievements:\nWorkshop Supervisor, 2008 - 2020", "Logros:\nDocente\nSeminario Mayor Ficticio\n2008 - 2020", "Logros:\nElectricista certificado, 2008"]) assert.equal(years(t), 14, t);
+  for (const t of ["Diplomado, 2001 - 2003", "Certificado de alturas\n2005 - 2006", "Taller de ventas, 2005", "Seminario de ventas, 2005", "Workshop on sales, 2005"]) assert.equal(years(`Logros:\n${t}`), 3, t);
 });
 
 test("odd-character ranges", () => {
@@ -114,7 +126,7 @@ test("not_reverse_order: only the dates of a job count, not every year in the ex
 
 test("no_phone: the number of an identity card is masked but is not a phone", () => {
   const phone = (t: string) => !atsFormat(prepare(`ana@example.com\n${t}`)).deductions.includes("no_phone");
-  for (const t of ["C.C. 1020345678", "CC: 1020345678", "Cédula 1020345678", "Cédula de ciudadanía No. 1020345678", "cedula de ciudadania\n1020345678"]) {
+  for (const t of ["C.C. 1020345678", "CC: 1020345678", "Cédula 1020345678", "Cédula de ciudadanía No. 1020345678", "cedula de ciudadania\n1020345678", "Cédula de extranjería: 1020345678", "Documento de identidad: 1020345678", "Identificación No. 1020345678"]) {
     assert.ok(prepare(t).includes(K.TAG_PHONE), t); // still masked
     assert.ok(!phone(t), t);
     assert.ok(phone(`${t}\nCel: 300 000 0001`), t);

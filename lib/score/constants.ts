@@ -17,6 +17,7 @@ export const THROTTLE_RETRIES = 8;
 export const CALL_ROOM_MS = 5000; // a call takes 3 to 5 s
 export const SCORE_DEADLINE_MS = 55000; // chosen: no attempt starts after this, and the last one is cut to the time left; worst case per score is about this
 export const VOTE_STAGGER_MS = 400; // start of vote i = i x this, so three votes do not hit the quota together
+export const VOTE_GRACE_MS = 10000; // chosen: once two votes are in, how long a slower one is waited for; a call takes 3 to 5 s
 export const MAX_CHARS = 30000; // chosen
 export const MIN_CHARS = 200; // after cleaning; a CV shorter than this is not scored
 export const MAX_FINDINGS_PER_CRITERION = 12;
@@ -130,7 +131,9 @@ export const EXCLUDED_PATTERNS_EN: Record<string, string[]> = {
   age: ["\\bage\\s*:", "\\b\\d{2}\\s+years?\\s+old\\b"],
   birth_date: ["date\\s+of\\s+birth", "\\bd\\.?o\\.?b\\.?\\s*:", "\\bborn\\s+(on|in)\\b"],
   marital_status: ["marital\\s+status", "\\b(married|divorced|widowed)\\b"],
-  full_address: ["(?:^|[,:;|(]\\s*|\\b(?:at|address)\\s+)\\d{1,5}[abc]?\\s+(?:[a-z.]+\\s+){1,3}(?:street|avenue|ave|road|boulevard|blvd)\\b", "(?:\\b(?:apt|apartment)|(?:^|[,;|]\\s*)suite)\\.?\\s*#?\\d+"],
+  full_address: ["(?:^|[,:;|(]\\s*|\\b(?:at|address)\\s+)\\d{1,5}[abc]?\\s+(?:[a-z.]+\\s+){1,3}(?:street|avenue|ave|road|boulevard|blvd)\\b",
+    // inside a line of contact data ("ana@example.com · 12 Baker Street, London"), but not "- 5 projects on road safety" or "- 12 mile coastal road"
+    "\\S\\s+[·•|–-]\\s+\\d{1,5}[abc]?\\s+(?:(?!(?:on|of|in|for|at|to|and|with|per|km|miles?|lanes?)\\s)[a-z.]+\\s+){1,3}(?:street|avenue|ave|road|boulevard|blvd)\\b\\.?(?=\\s*(?:$|[,·•|–-]))", "(?:\\b(?:apt|apartment)|(?:^|[,;|]\\s*)suite)\\.?\\s*#?\\d+"],
 };
 
 // Fixed list of words that are always misspelt as written on the left (never a word valid in some English): counted by code in every English CV, like ALWAYS_ACCENTED in Spanish.

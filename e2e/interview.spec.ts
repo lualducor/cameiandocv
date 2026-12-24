@@ -169,6 +169,8 @@ for (const [name, left] of [["the interview outlives the wait", 30], ["the inter
     await page.clock.fastForward(5 * 60_000);
     await expect(retry).toBeDisabled();
     await page.clock.fastForward(61_000);
+    await expect(alert).toContainText("You can try again now");
+    await expect(alert).not.toContainText("in 6 minutes");
     await retry.click();
     await expect(page.getByRole("heading", { level: 3, name: "Feedback on your answers" })).toBeVisible();
     expect(calls).toHaveLength(3);

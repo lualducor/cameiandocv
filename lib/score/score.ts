@@ -234,8 +234,8 @@ export async function scoreCv(text: string, deps: { callModel: CallModel; runs?:
   const have = new Set((a.spelling.errors ?? []).map((e) => e.quote.toLowerCase()));
   const errors = [...(a.spelling.errors ?? []), ...knownErrors(prepared, lang).filter((e) => !have.has(e.quote.toLowerCase()))];
   const level = spellingLevel(errors.length);
-  // a summary of a vote that saw this level, never "no errors" above a list of errors
-  const summary = votes.find((v) => v.spelling.level === level)?.spelling.summary ?? criterionText("spelling", lang).levels.find((l) => l.key === level)!.description;
+  // a summary of a vote that saw as many errors, never "no errors" or "one error" above a longer list
+  const summary = votes.find((v) => (v.spelling.errors ?? []).length === errors.length)?.spelling.summary ?? criterionText("spelling", lang).levels.find((l) => l.key === level)!.description;
   a.spelling = { ...a.spelling, summary, errors, level };
   const byId: Record<string, CriterionResult> = {
     keywords: modelCriterion("keywords", a, lang),

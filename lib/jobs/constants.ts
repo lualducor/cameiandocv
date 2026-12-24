@@ -36,6 +36,8 @@ export const US_STATES = set(
   "maryland,massachusetts,michigan,minnesota,mississippi,missouri,montana,nebraska,nevada,new hampshire,new jersey,new mexico,new york,nueva york,north carolina," +
   "north dakota,ohio,oklahoma,oregon,pennsylvania,rhode island,south carolina,south dakota,tennessee,texas,utah,vermont,virginia,washington,west virginia,wisconsin,wyoming",
 );
+// The main Colombian cities besides Bogotá; lower case, no accents, for a regex.
+export const CITIES = "medellin|cali|barranquilla|cartagena|bucaramanga|cucuta|pereira|manizales|ibague|santa marta|villavicencio|neiva|pasto|monteria|armenia|popayan|tunja|valledupar|sincelejo";
 // US postal codes, upper case only. Those that a Colombian CV line can also carry are left out, since in doubt the visitor gets
 // cards: AL AR CO CT DC DE GA HI IA ID IN LA MA MD ME MI MO MS MT NC NE ND OK OR PA SC SD UT VA.
 export const US_STATE_CODES = set("AK,AZ,CA,FL,IL,KS,KY,MN,NH,NJ,NM,NV,NY,OH,RI,TN,TX,VT,WA,WI,WV,WY");

@@ -327,6 +327,10 @@ test("spelling: a known unaccented word counts even when no vote lists it, and o
   const none = await scoreCv(text, { callModel: async () => answer() });
   assert.equal(none.criteria.find((c) => c.id === "spelling")!.points, 6);
   assert.equal(none.criteria.find((c) => c.id === "spelling")!.summary, "De uno a tres errores."); // not the vote's "no errors"
+  const one = answer(); one.spelling = { ...one.spelling, level: "pocos", summary: "Hay un error.", errors: [{ quote: "correos", correction: "correo" }] };
+  const summary = async (t: string) => (await scoreCv(t, { callModel: async () => structuredClone(one) })).criteria.find((c) => c.id === "spelling")!.summary;
+  assert.equal(await summary(`${CV}\nCorreos y correos.`), "Hay un error.");
+  assert.equal(await summary(text), "De uno a tres errores."); // the code added a second one
   const listed = answer(); listed.spelling.errors = [{ quote: "mercancia", correction: "mercancía" }];
   const both = await scoreCv(text, { callModel: async () => listed });
   assert.equal(both.criteria.find((c) => c.id === "spelling")!.fixes.length, 2); // level fix + one «mercancia» line

@@ -38,6 +38,7 @@ export default function JobsPanel({ cv, stored, t, ui, onPick }: { cv: string; s
   const [role, setRole] = useState("");
   const [cvRole, setCvRole] = useState(""); // the role that searches with the whole CV
   const asked = useRef(false);
+  const go = useRef<HTMLButtonElement>(null);
 
   // an uploaded CV is searched as soon as the score shows; focus and the page's live region are left alone
   useEffect(() => {
@@ -55,6 +56,7 @@ export default function JobsPanel({ cv, stored, t, ui, onPick }: { cv: string; s
 
   // an empty box, or the role read from the CV, searches with the whole CV
   async function search() {
+    if (st.s === "working") return;
     const typed = role.trim();
     const other = typed.length > 1 && typed !== cvRole ? typed : undefined;
     setSt({ s: "working" });
@@ -64,22 +66,22 @@ export default function JobsPanel({ cv, stored, t, ui, onPick }: { cv: string; s
   const done = st.s === "done" ? st : null;
   const jobs = done?.r.jobs;
   const noRole = done?.r.role === "";
-  const status = st.s === "working" ? j.working : !jobs ? "" : done?.r.remoteOnly ? `${j.found(jobs.length)} ${j.remoteOnly}` : jobs.length ? j.found(jobs.length) : j.none;
+  const status = st.s === "working" ? j.working : st.s === "rate" ? j.rate(st.minutes) : st.s === "failed" ? j.unavailable : st.s === "example" ? j.stored : !jobs ? "" : done?.r.remoteOnly ? `${j.found(jobs.length)} ${j.remoteOnly}` : !jobs.length ? j.none : done?.r.noTitle ? `${j.found(jobs.length)} ${j.noTitle}` : j.found(jobs.length);
   return (
     <section className="match" aria-labelledby="jobs-title">
-      <h2 id="jobs-title">{done && !done.old ? j.title : j.titleOld}</h2>
+      <h2 id="jobs-title" tabIndex={-1}>{done && !done.old ? j.title : j.titleOld}</h2>
       <p className="sec">{done ? `${j.lead(longDate(done.r.date, ui))} ${done.r.graded ? j.byModel : j.byCode}` : j.intro}</p>
       {done?.stale && <p>{j.stale(longDate(done.r.date, ui))}</p>}
-      <p className="small" aria-live="polite">{status}</p>
       <form className="match-form" onSubmit={(e) => { e.preventDefault(); search(); }}>
         <label htmlFor="job-role">{j.question}</label>
         {noRole && <span id="job-role-hint" className="small">{j.questionHint}</span>}
         <input id="job-role" type="text" maxLength={80} value={role} aria-describedby={noRole ? "job-role-hint" : undefined} onChange={(e) => setRole(e.target.value)} />
         <div className="actions sm">
-          <button type="submit" className="btn btn-primary" disabled={st.s === "working" || role.trim().length === 1}>{role.trim() ? j.search : j.find}</button>
-          {st.s === "form" && <button type="button" className="btn btn-secondary" onClick={() => setSt({ s: "example" })}>{j.example}</button>}
+          <button ref={go} type="submit" className="btn btn-primary" disabled={role.trim().length === 1} aria-disabled={st.s === "working"}>{role.trim() ? j.search : j.find}</button>
+          {(st.s === "form" || st.s === "example") && <button type="button" className="btn btn-secondary" onClick={() => setSt({ s: "example" })}>{j.example}</button>}
         </div>
       </form>
+      <p className="small" aria-live="polite">{status}</p>
       {jobs && jobs.length > 0 && (
         <ol className="jobs">
           {jobs.map((job) => (
@@ -96,25 +98,18 @@ export default function JobsPanel({ cv, stored, t, ui, onPick }: { cv: string; s
           ))}
         </ol>
       )}
-      {st.s === "rate" && <p>{j.rate(st.minutes)}</p>}
       {st.s === "failed" && (
-        <>
-          <p>{j.unavailable}</p>
-          <div className="actions sm"><button type="button" className="btn btn-secondary" onClick={search}>{j.retry}</button></div>
-        </>
+        <div className="actions sm"><button type="button" className="btn btn-secondary" onClick={() => { go.current?.focus(); search(); }}>{j.retry}</button></div>
       )}
       {st.s === "example" && (
-        <>
-          <p className="small">{j.stored}</p>
-          <ol className="jobs">
-            {SAMPLE_JOBS[ui].map((job) => (
-              <li key={job.title} className="card">
-                <h3>{job.title}</h3>
-                <span className="sec">{job.employer} · {job.location}</span>
-              </li>
-            ))}
-          </ol>
-        </>
+        <ol className="jobs">
+          {SAMPLE_JOBS[ui].map((job) => (
+            <li key={job.title} className="card">
+              <h3>{job.title}</h3>
+              <span className="sec">{job.employer} · {job.location}</span>
+            </li>
+          ))}
+        </ol>
       )}
     </section>
   );

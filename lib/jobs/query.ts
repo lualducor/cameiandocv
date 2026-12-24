@@ -1,4 +1,4 @@
-import { DEPARTMENTS, FOREIGN_COUNTRIES, US_STATES, US_STATE_CODES } from "./constants.ts";
+import { CITIES, DEPARTMENTS, FOREIGN_COUNTRIES, US_STATES, US_STATE_CODES } from "./constants.ts";
 import { hasOpenEnd, headingOf, isDated, lines, sectionLines, workLines, yearsOf } from "../score/text.ts";
 
 /** What the ranking reads: `text` is the masked CV, `city` a town of the list (`cityOf`). */
@@ -15,6 +15,8 @@ const MAX_SKILLS = 40;
 const MAX_ROLE_GROUPS = 12; // ranking costs rows times roles, so a CV cannot name hundreds
 const TITLE_OF_DOCUMENT = /hoja de vida|curr[ií]cul|\bresume\b|\bcv\b/i;
 const OPEN_END_WORDS = /^(?:(?:a |hasta )?(?:la |el )?(?:actualidad|fecha)|actualmente|actual|(?:hasta )?(?:el )?presente?|present|currently|current|today|hoy|now|to date|a la fecha)$/i;
+
+const HOME_LINE = new RegExp(`\\b(?:colombia|bogota)\\b|^(?:${CITIES})$`);
 
 const short = (s: string, max: number) => s !== "" && s.split(" ").length <= max;
 const tidy = (s: string) => s.replace(/\([^()]*\)/g, " ").replace(/\s+/g, " ").trim().replace(/^[•*·-] ?/, "");
@@ -63,7 +65,7 @@ export function cvQuery(cv: string): CvQuery {
 
   const places = top.filter((l) => l.includes(",") && !/[:@.\d[]/.test(l.replace(/D\.C\./g, "")) && short(l, 6));
   const verdicts = places.map(isAbroad);
-  const home = top.some((l) => /\b(?:colombia|bogota)\b|^(?:medellin|cali|barranquilla|cartagena|bucaramanga|cucuta|pereira|manizales|ibague|santa marta|villavicencio|neiva|pasto|monteria|armenia|popayan|tunja|valledupar|sincelejo)$/.test(l.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "")));
+  const home = top.some((l) => HOME_LINE.test(l.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "")));
   const abroad = !home && !verdicts.includes(false) && verdicts.includes(true); // any home line wins
   return { roleGroups: roleGroups.slice(0, MAX_ROLE_GROUPS), skills, city: places.length ? places[0].split(",")[0].trim() : null, abroad };
 }

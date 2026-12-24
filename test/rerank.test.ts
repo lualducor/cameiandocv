@@ -116,7 +116,7 @@ test("route: one vector call and one graded call with the masked CV; the code or
   assert.equal(user.match(/<<POSTING p\d+:/g)!.length, 20);
   assert.ok(r.graded);
   assert.deepEqual(r.jobs.map((j) => j.title), [titleOf(user, 8), titleOf(user, 3), titleOf(user, 5)]); // fewer than 5
-  assert.deepEqual(Object.keys(r).sort(), ["date", "graded", "jobs", "remoteOnly", "role", "vectors"]);
+  assert.deepEqual(Object.keys(r).sort(), ["date", "graded", "jobs", "noTitle", "remoteOnly", "role", "vectors"]);
   assert.equal(r.vectors, true);
 });
 

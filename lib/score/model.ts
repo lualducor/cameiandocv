@@ -1,7 +1,7 @@
 import { BedrockRuntimeClient, ConverseCommand, InvokeModelCommand } from "@aws-sdk/client-bedrock-runtime";
 import {
   CALL_ROOM_MS, EMBED_DIMENSIONS, EMBED_MODEL_ID, ERROR_MODEL, MAX_FINDINGS_PER_CRITERION, MAX_SPELLING_STRING_CHARS, MAX_SUMMARY_CHARS, MAX_TOKENS, MODEL_CRITERIA, MODEL_ID, MODEL_RETRIES, MODEL_RUNS, RETRY_DELAY_MS,
-  ALWAYS_ACCENTED, ALWAYS_MISSPELLED_EN, DIACRITIC_WORDS, SCORE_DEADLINE_MS, SPELLING_LEVEL_MAX_ERRORS, TAG_EMAIL, TAG_PHONE, TEMPERATURE, THROTTLE_RETRIES, TIMEOUT_MS, TOOL_NAME, TOP_P, VOTE_STAGGER_MS,
+  ALWAYS_ACCENTED, ALWAYS_MISSPELLED_EN, DIACRITIC_WORDS, SCORE_DEADLINE_MS, SPELLING_LEVEL_MAX_ERRORS, TAG_EMAIL, TAG_PHONE, TEMPERATURE, THROTTLE_RETRIES, TIMEOUT_MS, TOOL_NAME, TOP_P, VOTE_GRACE_MS, VOTE_STAGGER_MS,
   awsRegion,
 } from "./constants.ts";
 import { reasonOf } from "./errors.ts";
@@ -277,16 +277,26 @@ export async function withRetries<T>(run: () => Promise<T>, deadline: number, re
   }
 }
 
-/** `runs` votes, started VOTE_STAGGER_MS apart: the answers that came, at least two. Once two are in, a throttled vote is no longer `wanted`. */
-export async function takeVotes<T>(runs: number, vote: (wanted: () => boolean) => Promise<T>): Promise<T[]> {
+/** `runs` votes, started VOTE_STAGGER_MS apart: the answers that came, at least two. Once two are in, a throttled vote is no longer `wanted`, and any other has `grace` ms left.
+ *  One left behind ends by itself, by its own deadline, and settles its charge then. */
+export async function takeVotes<T>(runs: number, vote: (wanted: () => boolean) => Promise<T>, grace = VOTE_GRACE_MS): Promise<T[]> {
   const need = Math.min(2, runs);
   let done = 0;
-  const settled = await Promise.allSettled(Array.from({ length: runs }, async (_, i) => {
-    if (i) await sleep(i * Number(process.env.SCORE_STAGGER_MS ?? VOTE_STAGGER_MS));
-    const answer = await vote(() => done < need);
-    done++;
-    return answer;
-  }));
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let giveUp = () => {};
+  const late = new Promise<void>((r) => { giveUp = r; });
+  const settled: PromiseSettledResult<T>[] = [];
+  await Promise.race([late, Promise.all(Array.from({ length: runs }, async (_, i) => {
+    try {
+      if (i) await sleep(i * Number(process.env.SCORE_STAGGER_MS ?? VOTE_STAGGER_MS));
+      const value = await vote(() => done < need);
+      settled[i] = { status: "fulfilled", value };
+      if (++done === need) timer = setTimeout(giveUp, grace);
+    } catch (reason) {
+      settled[i] = { status: "rejected", reason };
+    }
+  }))]);
+  clearTimeout(timer);
   if (done >= need) return settled.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
   const errors = settled.flatMap((r) => (r.status === "rejected" ? [r.reason as unknown] : []));
   const error = errors.find((e) => !(e instanceof ScoreError && e.refused)) ?? errors[0]; // a call that may have run decides: that try was paid

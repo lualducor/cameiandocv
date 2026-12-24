@@ -50,6 +50,7 @@ export default function Result({ r, stored, t, ui, headingRef }: { r: ScoreResul
   const count = rows.reduce((n, x) => n + x.items.filter((i) => done[i.key]).length, 0);
   const work = rows.filter((x) => x.level === "mid" || x.level === "low");
   const fine = rows.filter((x) => x.level === "full" || x.level === "good");
+  const nameOf = (c: Criterion) => t.measure.rows.find((m) => m.id === c.id)?.name ?? c.name; // in the interface language; the answer's names follow the CV
   const tick = (k: string) => (v: boolean) => setDone((d) => ({ ...d, [k]: v }));
 
   return (
@@ -65,6 +66,11 @@ export default function Result({ r, stored, t, ui, headingRef }: { r: ScoreResul
           </div>
           <span className="verdict">{verdictOf(r.total, t)}</span>
         </div>
+        <nav className="actions sm no-print" aria-label={t.result.next}>
+          <a className="btn btn-secondary btn-sm" href="#jobs-title">{t.result.nextJobs}</a>
+          <a className="btn btn-secondary btn-sm" href="#match-title">{t.match.title}</a>
+          <a className="btn btn-secondary btn-sm" href="#int-title">{t.interview.title}</a>
+        </nav>
         <div className="stack gap8">
           <ScoreBar large items={r.criteria} label={`${r.total} / 100`} />
           <span className="small">{t.result.barNote}</span>
@@ -73,7 +79,7 @@ export default function Result({ r, stored, t, ui, headingRef }: { r: ScoreResul
           {rows.map(({ c, level }) => (
             <li key={c.id}>
               <a href={`#c-${c.id}`}>
-                <span>{c.name}</span>
+                <span>{nameOf(c)}</span>
                 <span className="lv"><span className={`lw lw-${level}`}>{t.result.level[level]}</span><span className="mono pts">{c.points}/{c.max}</span></span>
               </a>
             </li>
@@ -92,7 +98,7 @@ export default function Result({ r, stored, t, ui, headingRef }: { r: ScoreResul
         {work.map(({ c, items }) => (
           <section key={c.id} id={`c-${c.id}`} className="card" data-criterion={c.id}>
             <div className="card-head">
-              <h3>{c.name}</h3>
+              <h3>{nameOf(c)}</h3>
               <span className="sec"><span className="mono ink">{c.points}/{c.max}</span> · {t.result.gain(gain(c))}</span>
             </div>
             <p className="sec card-sum" lang={r.lang}>{c.summary}</p>
@@ -104,7 +110,7 @@ export default function Result({ r, stored, t, ui, headingRef }: { r: ScoreResul
             <h3 id="fine-h">{t.result.fine}</h3>
             {fine.map(({ c, items }) => (
               <div key={c.id} id={`c-${c.id}`} className="fine-row" data-criterion={c.id}>
-                <div className="fine-line"><span>{c.name}</span><span className="mono nowrap">{c.points}/{c.max}</span></div>
+                <div className="fine-line"><span>{nameOf(c)}</span><span className="mono nowrap">{c.points}/{c.max}</span></div>
                 {items.length > 0 && <ul className="fixlist" lang={r.lang}>{items.map((i) => <FixItem key={i.key} item={i} checked={!!done[i.key]} onChange={tick(i.key)} />)}</ul>}
               </div>
             ))}

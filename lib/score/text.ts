@@ -35,9 +35,73 @@ function isSalary(run: string, before: string, after: string): boolean {
   return AMOUNTS_RE.test(run) && (CURRENCY_BEFORE_RE.test(before) || CURRENCY_AFTER_RE.test(after) || SALARY_BEFORE_RE.test(before));
 }
 
+// What a PDF cuts at a line end: a gap is up to three line ends (LibreOffice leaves an empty line at each one).
+const GAP = "[^\\S\\n]{0,3}(?:\\n[^\\S\\n]{0,3}){1,3}";
+const W = "[\\p{L}\\p{N}._%+-]", D = "[\\p{L}\\p{N}-]";
+// "ana@e" / "xampl" / "e.com": a domain with no dot yet goes on until the line that has it
+const DOMAIN_CUT_RE = new RegExp(`(${W}@${D}{0,63})${GAP}((?:[\\p{Ll}\\p{N}-]{1,63}${GAP}){0,2})(?=${D}{0,63}\\.\\p{L}{2,})`, "gu");
+// "ana@example" / ".com", "ana@example." / "com", "ana@example.c" / "om"
+const ENDING_CUT_RE = new RegExp(`(${W}@${D}{1,63}(?:\\.${D}{1,63}){0,2})${GAP}(?=\\.\\p{Ll}{2})|(${W}@${D}{1,63}\\.\\p{L}?)${GAP}(?=\\p{L}{1,4}(?![\\p{L}\\p{N}]))`, "gu");
+// "ana" / "@example.com", "ana" / ".prueba@example.com": the next line cannot start an address. Any other long ending is a handle: "Instagram" / "@ana.disena"
+const NAME_CUT_RE = new RegExp(`(?<!${W})(${W}{1,64})${GAP}(?=(?:\\.${W}{0,64})?@(?:${D}{1,63}\\.){1,3}(?:\\p{L}{2,3}|info|email|tech|online|store|cloud|site|shop)(?![\\p{L}\\p{N}]))`, "gu");
+// "ana.prue" / "ba@example.com": only a lower-case piece with a dot, hyphen or underscore, alone on its line or after a label, looks like half a name
+const HALF_NAME_RE = new RegExp(`(^|[:|][^\\S\\n]?)(\\p{Ll}[\\p{L}\\p{N}]{0,40}[._-]${W}{0,64})${GAP}(?=${W}{1,64}@${D}{1,63}\\.\\p{L}{2})`, "gmu");
+const NOT_HALF_NAME_RE = /^www\.|\.(?:com|co|net|org|io|dev|me|js|py|app|design|site|online)$/;
+const PHONE_CUT_RE = new RegExp(`(?<![\\p{L}\\p{N}.,])([+(]{0,2}\\d[\\d\\p{Zs}().\\p{Pd}\\u2212]{0,18})${GAP}(?=(\\(?\\d[\\d\\p{Zs}().\\p{Pd}\\u2212]{0,18})(?![\\p{L}\\p{N}]))`, "gu");
+const PHONE_LABEL_RE = /\b(?:tel[eé]fono|telephone|phone|mobile|cell|tel|celular|cel|m[oó]vil|whatsapp)\b[^\n\d(+]{0,6}$/i;
+const YEAR_AT_RE = /(?:^|\D)(?:19|20)\d\d(?:\D|$)/;
+const isWhole = (re: RegExp, s: string) => re.exec(s)?.[0] === s;
+
+/** The two pieces as one phone, or null. Only the shapes that no list of figures, date, salary or id has. */
+function phoneOf(a: string, b: string, before: string, after: string): string | null {
+  const digits = (s: string) => s.replace(/\D/g, "").length;
+  if (isOtherNumber(b, "", "") && /\D/.test(b)) return null; // "Equipo de 35" / "2012-2019", "12-2019 -"
+  if (digits(a) >= 10 || digits(b) >= 9 || MONEY_BEFORE_RE.test(before) || /^\s*(?:de\s+)?(?:pesos|millones|d[oó]lares)/i.test(after) || MONEY_AFTER_RE.test(after) || /^[.,]\d/.test(after)) return null;
+  for (const s of [`${a} ${b}`, a + b]) {
+    if (isWhole(MOBILE_RE, s) || (/^\(?\+/.test(s) && digits(s) >= 10 && isWhole(INTL_PHONE_RE, s))) return s;
+    if (YEAR_AT_RE.test(a) || YEAR_AT_RE.test(b) || !/^\s*(?:$|[|,;·•])/.test(after)) continue;
+    if (PHONE_LABEL_RE.test(before) && digits(s) >= 7 && digits(s) <= 12) return s;
+    if (/(?:^|[:|])\s*$/.test(before) && [PAREN_PHONE_RE, UK_PHONE_RE, INTL_PHONE_RE].some((re) => isWhole(re, s))) return s;
+  }
+  return null;
+}
+
+// Letters set wide are read with a space after each: "E X P E R I E N C I A". Only a heading, an address or a phone is put together again; the gap between words is lost.
+const SPACED_RE = /(?<!\S)\S(?:[^\S\n]{1,3}\S){3,}(?!\S)/gu;
+function unspace(run: string, at: number, all: string): string {
+  const s = run.replace(/\s/g, "");
+  const line = all.slice(Math.max(0, at - 1), at).trim() === "" && !/[^\S\n]/.test(all[at - 1] ?? "\n") && (all[at + run.length] ?? "\n") === "\n";
+  const heading = line && HEADING_LETTERS.get(lettersOf(s));
+  if (heading) return heading;
+  return /@/.test(s) || (s.length >= 8 && (/^[\p{Ll}\p{N}]{2,}\.[\p{Ll}\p{N}]{2,}$/u.test(s) || [MOBILE_RE, INTL_PHONE_RE, PAREN_PHONE_RE].some((re) => isWhole(re, s)))) ? s : run;
+}
+
+const MONTH = "(?:(?:ene|feb|mar|abr|may|jun|jul|ago|sep|set|oct|nov|dic|jan|apr|aug|dec)\\p{L}{0,7}\\.?[^\\S\\n](?:de[^\\S\\n])?)?";
+const NOW = "(?:la |el )?(?:actualidad|actualmente|actual|presente?|current|today|hoy|fecha)(?!\\p{L})";
+// "2022 -" / "Actualidad" and "2022" / "- Actualidad"; "2018" / "- 2020" only when that is all the line holds, and "- Present" only when no sentence follows ("- Present monthly figures"); after a word ("- 2018" / "- 2020" is a list of years)
+const RANGE_CUT_RE = new RegExp(`(\\b(?:19|20)\\d\\d[^\\S\\n]?[-–—])${GAP}(?=${MONTH}(?:19|20)\\d\\d(?!\\d)|${NOW})|(?<=[\\p{L},)][^\\S\\n])(\\b(?:19|20)\\d\\d)${GAP}(?=[-–—][^\\S\\n]?(?:${NOW}[^\\S\\n]*(?:\\.?[^\\S\\n]*$|[|,;·•]|\\(\\d)|(?:19|20)\\d\\d[^\\S\\n]*$))`, "gimu");
+
+/** Puts together what the layout of a PDF cut, before the masking reads it: contact data, wide headings and date ranges. */
+function rejoin(text: string): string {
+  const close = (s: string) => s.replace(/\s/g, "");
+  return text
+    .replace(/^([^\S\n]*)[\uF0B7\uF0A7\uF0D8\uF0FC\uF076](?=\s)/gm, "$1•") // the bullets of Word's own list, in the Symbol and Wingdings fonts
+    .replace(SPACED_RE, unspace)
+    .replace(DOMAIN_CUT_RE, close)
+    .replace(ENDING_CUT_RE, close)
+    .replace(NAME_CUT_RE, close)
+    .replace(HALF_NAME_RE, (m, start: string, half: string) => (NOT_HALF_NAME_RE.test(half) ? m : start + half))
+    .replace(PHONE_CUT_RE, (m, a: string, b: string, at: number, all: string) => {
+      const line = all.slice(Math.max(0, at - 40), at), next = at + m.length + b.length;
+      const s = phoneOf(a.trim(), b.trim(), line.slice(line.lastIndexOf("\n") + 1), all.slice(next, next + 12).split("\n")[0]);
+      return s === null ? m : s.slice(0, s.length - b.trim().length);
+    })
+    .replace(RANGE_CUT_RE, (_, a: string, b: string) => `${a ?? b} `);
+}
+
 export function normalise(text: string): string {
   // tabs, and full-width or Arabic digits, are written as spaces and ASCII digits, so a phone typed with them is masked
-  return text.replace(/\r\n?/g, "\n").replace(/\t/g, " ").replace(/[\uFF10-\uFF19\u0660-\u0669\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) & 15)).normalize("NFC");
+  return rejoin(text.replace(/\r\n?/g, "\n").replace(/\t/g, " ").replace(/[\uFF10-\uFF19\u0660-\u0669\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) & 15)).normalize("NFC"));
 }
 
 /** Turns each run of two or more < or > into a space, so a text cannot close the block it is sent in. Nothing between marks is lost, and no digits are joined. */
@@ -117,9 +181,12 @@ export function termKey(text: string, keepStop = false): string[] {
 }
 
 const HEADING_INDEX = new Map<string, SectionId>();
+const HEADING_LETTERS = new Map<string, string>(); // "experiencialaboral" -> "Experiencia laboral"
+const lettersOf = (s: string) => s.toLowerCase().normalize("NFD").replace(/[^\p{L}]/gu, "");
 for (const id of Object.keys(SECTION_HEADINGS) as SectionId[]) {
   for (const h of [SECTION_HEADINGS[id], ...(SECTION_ALIASES[id] ?? []), ...(SECTION_ALIASES_EN[id] ?? [])]) {
     HEADING_INDEX.set(termKey(h).join(" "), id);
+    HEADING_LETTERS.set(lettersOf(h), h);
   }
 }
 
@@ -177,18 +244,27 @@ export function rangeEnds(line: string): number[] {
   }).map((y) => Number(y[1]));
 }
 
-const ASIDE: ReadonlySet<SectionId> = new Set(["summary", "skills", "languages", "references"]);
+const ASIDE: ReadonlySet<SectionId> = new Set(["summary", "skills", "languages", "references", "courses"]);
+// "Workshop Supervisor", "Electricista certificado" and "Certified Nursing Assistant" are jobs. "Taller" and "Seminario" are also workplaces ("Taller Automotriz", 2010 - 2020): a course only with a subject and a single year.
+const COURSE = "(?<!\\p{L})(?:cursos?|diplomado|(?<!\\p{L}\\s)certificad[oa]|certificaci[oó]n|premio|reconocimiento|(?:course|certificate|certification|diploma|workshop|bootcamp|award)(?!\\s+(?:supervisor|manager|officer|coordinator|assistant|instructor|technician|leader|designer|developer)))(?!\\p{L})";
+const COURSE_RE = new RegExp(`${COURSE}|(?<!\\p{L})(?:taller|seminario)\\s+(?:de|en|sobre)\\s`, "iu"), COURSE_FIRST_RE = new RegExp(`^[^\\p{L}\\p{N}]*${COURSE}`, "iu");
 /** Years of experience; an open end ("present", "actualidad") counts as `now`, the current year. */
 export function experienceYears(all: string[], now: number): number | null {
   const work = workLines(all);
-  let aside = false; // under a heading of skills and the like, "Office 2010" is not a job: only a range goes back to the jobs
-  const ys = work.flatMap((line) => {
+  let under = false; // under a heading inside the experience block
+  let aside = false; // one of skills, courses and the like, where "Office 2010" is not a job: only a range goes back to the jobs
+  let named = ""; // the last line with words: a line of only dates belongs to it
+  const jobs = work.filter((line) => {
     const h = headingOf(line);
-    if (h) aside = h !== "experience" && (aside || ASIDE.has(h));
-    if (isDated(line)) aside = false;
-    return aside ? [] : yearsOf(line);
-  }).filter((y) => y <= now); // "2050 clientes" is not a date
-  if (ys.length === 0) return null;
-  const end = work.some(hasOpenEnd) ? Math.max(now, ...ys) : Math.max(...ys);
-  return end - Math.min(...ys);
+    if (h) { under = h !== "experience"; aside = under && (aside || ASIDE.has(h)); }
+    if (/\p{L}/u.test(line)) named = line;
+    const dated = isDated(line);
+    if (under && (dated ? COURSE_FIRST_RE : COURSE_RE).test(named)) return false; // "Diplomado, 2001 - 2003", "TEFL Certificate, 2005"
+    if (dated) aside = false;
+    return !aside;
+  });
+  const years = jobs.flatMap(yearsOf).filter((y) => y <= now); // "2050 clientes" is not a date
+  if (years.length === 0) return null;
+  const end = jobs.some(hasOpenEnd) ? Math.max(now, ...years) : Math.max(...years);
+  return end - Math.min(...years);
 }

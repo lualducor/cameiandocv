@@ -52,6 +52,14 @@ function indexOf(snap: Snapshot): Index {
   return index;
 }
 
+// "Ltd", "S.A.S." and the like close the name of an employer, not a role
+const COMPANY = /[\s.](?:ltda?|limited|inc|llc|llp|corp|corporation|gmbh|s\.?\s?a\.?\s?s|s\.?\s?a|s\.?\s?l|e\.?\s?s\.?\s?p)\.?$/i;
+/** "Analista en Empresa Ficticia S.A." without its employer. */
+export function withoutEmployer(role: string): string {
+  const at = COMPANY.test(role) ? Math.max(role.lastIndexOf(" en "), role.lastIndexOf(" at ")) : -1;
+  return at > 0 ? role.slice(0, at) : role;
+}
+
 const roleTerms = (role: string): string[] => [...new Set(terms(role).filter((t) => !SENIOR.has(t)))];
 
 /** The roles the CV names, as far as this list of jobs can tell: none means the whole text is searched. */
@@ -59,7 +67,8 @@ export function rolesOf(query: CvQuery, snap: Snapshot): string[] {
   const { counts, places } = indexOf(snap);
   const isJobWord = (t: string) => t.length > 2 && alternatives(t).some((a) => !places.has(a) && (counts.get(a) ?? 0) >= MIN_ROLE_TITLES);
   const found = query.roleGroups.flatMap((group) => {
-    const role = group.find((r) => roleTerms(r).some(isJobWord));
+    const named = group.filter((r) => roleTerms(r).some(isJobWord));
+    const role = named.find((r) => !COMPANY.test(withoutEmployer(r))) ?? named[0];
     return role ? [{ role, words: roleTerms(role) }] : [];
   });
   // a role inside a longer one is dropped ("Developer" next to "Backend Developer"), and so is a repeat
@@ -72,6 +81,12 @@ export function rolesOf(query: CvQuery, snap: Snapshot): string[] {
 export function showsAsRole(role: string, snap: Snapshot): boolean {
   const [first] = roleTerms(role);
   return role.length <= MAX_ROLE_CHARS && first !== undefined && alternatives(first).some((a) => indexOf(snap).counts.has(a));
+}
+
+/** Whether some title holds a word of a typed role, or its translation. A role of only seniority or function words has none to look for. */
+export function inTitles(role: string, snap: Snapshot): boolean {
+  const words = tokens(role).filter((t) => !SENIOR.has(t));
+  return words.length === 0 || words.some((w) => alternatives(w).some((a) => indexOf(snap).counts.has(a)));
 }
 
 /** BM25 over title (counted 3 times) and text: a score per posting, 0 for no match. */

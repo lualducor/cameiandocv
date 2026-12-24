@@ -139,7 +139,7 @@ export default function Start({ t, ui, onSample, onFile }: { t: Dict; ui: Lang; 
               </tr>
             </tbody>
           </table>
-          <a className="link" href={REPO_URL}>{t.measure.link}</a>
+          <a className="link" href={`${REPO_URL}/blob/main/rubric/cv-score.yaml`}>{t.measure.link}</a>
         </div>
       </section>
 

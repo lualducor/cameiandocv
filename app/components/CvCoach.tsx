@@ -22,7 +22,7 @@ type State =
   | { s: "reading" }
   | { s: "scoring" }
   | { s: "result"; r: ScoreResult; stored?: boolean; cv?: string } // a stored example is chosen again from the interface language at every render
-  | { s: "problem"; p: Problem };
+  | { s: "problem"; p: Problem; file?: File }; // file: what "Try again" sends again
 
 export default function CvCoach() {
   const { lang, t } = useLang();
@@ -59,9 +59,9 @@ export default function CvCoach() {
     if (!target) window.scrollTo(0, 0);
   }
 
-  function problem(p: Problem) {
+  function problem(p: Problem, file?: File) {
     setAnnounce("");
-    setSt({ s: "problem", p });
+    setSt({ s: "problem", p, file });
   }
 
   async function run(f: File) {
@@ -83,8 +83,8 @@ export default function CvCoach() {
       if (n !== latest.current) return;
       if (e instanceof ScoreError) {
         if (e.kind === "rate") problem({ kind: "rate", minutes: e.retryAfter === null ? null : Math.max(1, Math.ceil(e.retryAfter / 60)) });
-        else if (e.kind === "server") problem({ kind: "server", msg: e.message, lang: e.lang });
-        else if (e.kind !== "feedbackDaily") problem({ kind: e.kind });
+        else if (e.kind === "server") problem({ kind: "server", msg: e.message, lang: e.lang }); // the same file would be refused again
+        else if (e.kind !== "feedbackDaily") problem({ kind: e.kind }, f);
       } else problem({ kind: "unreadable" });
     }
   }
@@ -116,7 +116,7 @@ export default function CvCoach() {
         <main id="main" tabIndex={-1}>
           {st.s === "empty" && <Start t={t} ui={lang} onSample={showSample} onFile={onFile} />}
           {busy && <Loading t={t} reading={st.s === "reading"} />}
-          {st.s === "problem" && <ProblemCard what="score" p={st.p} t={t} onSample={showSample} onRetry={() => home()} onFile={onFile} />}
+          {st.s === "problem" && <ProblemCard what="score" p={st.p} t={t} onSample={showSample} onRetry={() => (st.file ? run(st.file) : home())} onFile={onFile} />}
           {result && <Result key={result.stored ? `sample-${lang}` : "live"} r={result.stored ? SAMPLES[lang].result : result.r} stored={result.stored} t={t} ui={lang} headingRef={heading} />}
           {result && <JobsPanel key={result.stored ? `jobs-sample-${lang}` : "jobs-live"} cv={result.stored ? SAMPLES[lang].cv : (result.cv ?? "")} stored={result.stored} t={t} ui={lang} onPick={choose} />}
           {result && <MatchPanel key={result.stored ? `match-sample-${lang}` : "match-live"} pick={pick?.to === "match" ? pick : null} cv={result.stored ? SAMPLES[lang].cv : (result.cv ?? "")} t={t} ui={lang} onAnnounce={setAnnounce} />}

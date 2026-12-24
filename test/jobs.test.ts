@@ -7,9 +7,9 @@ import { checkQuestion } from "../lib/interview/check.ts";
 import { NOTE_UNASSESSED } from "../lib/interview/constants.ts";
 import { buildFeedback } from "../lib/interview/interview.ts";
 import { cvQuery } from "../lib/jobs/query.ts";
-import { cityOf } from "../lib/jobs/place.ts";
+import { cityOf, placeGrade } from "../lib/jobs/place.ts";
 import type { Seeker } from "../lib/jobs/query.ts";
-import { candidates, rolesOf } from "../lib/jobs/rank.ts";
+import { candidates, inTitles, rolesOf, withoutEmployer } from "../lib/jobs/rank.ts";
 import { loadSnapshot, setSnapshotSource } from "../lib/jobs/snapshot.ts";
 import type { Snapshot } from "../lib/jobs/snapshot.ts";
 import { verifyRequirements } from "../lib/match/match.ts";
@@ -160,6 +160,24 @@ test("role words: anywhere in a title counts, a location word does not; a role c
   assert.deepEqual(rolesOf({ roleGroups: [["Electricista"], ["Bogotá"]], skills: [], city: null, abroad: false }, s), ["Electricista"]);
 });
 
+test("roles: an employer's name before the role is skipped when it ends in a company suffix and another reading names a role", () => {
+  const s = snap([...WORDS, "Operations Analyst", "Retail Manager", "Practicante SAS"].flatMap(thrice));
+  const roles = (line: string) => rolesOf(cvQuery(`Persona\n\nExperiencia\n${line}, 2021 - 2022`), s);
+  for (const suffix of ["SAS", "S.A.S.", "S.A.S", "S.A.", "SA", "Ltda", "Ltda.", "Ltd", "Limited", "Inc.", "LLC", "Corp", "GmbH", "S.A. E.S.P."]) {
+    assert.deepEqual(roles(`Comercial Andina ${suffix}, Analista de compras`), ["Analista de compras"], suffix);
+    assert.deepEqual(roles(`Analista de compras, Comercial Andina ${suffix}`), ["Analista de compras"], suffix);
+  }
+  assert.deepEqual(roles("Lakemont Retail Ltd | Operations Analyst"), ["Operations Analyst"]);
+  assert.deepEqual(roles("Comercial Andina SAS"), ["Comercial Andina SAS"]); // nothing else on the line
+  assert.deepEqual(roles("Analista de compras en Comercial Andina S.A., Retail Manager"), ["Analista de compras en Comercial Andina S.A."]); // the reading holds a role
+  for (const [role, shown] of [["Analista de compras en Empresa Ficticia S.A.", "Analista de compras"], ["Data Analyst at Example Inc.", "Data Analyst"], ["Auxiliar en enfermería en Clínica Ficticia SAS", "Auxiliar en enfermería"],
+    ["Auxiliar en enfermería", "Auxiliar en enfermería"], ["Comercial Andina SAS", "Comercial Andina SAS"], ["", ""]]) assert.equal(withoutEmployer(role), shown);
+});
+
+test("typed role: whether some title holds a word of it, its translation counts, seniority and function words do not", () => {
+  for (const [role, want] of [["astronauta", false], ["senior astronauta", false], ["Jefa de compras", true], ["Data Scientist", true], ["senior", true]] as const) assert.equal(inTitles(role, vocabulary), want, role);
+});
+
 test("pair list: common English roles find a Spanish title", () => {
   const found: [string, string][] = [["Accountant", "Contador público"], ["Teacher", "Docente de inglés"], ["Lawyer", "Abogada junior"], ["Driver", "Conductor C2"], ["Cook", "Cocinero"], ["Waiter", "Mesero"], ["Cook", "Auxiliar de cocina"]];
   const s = snap(found.map(([, es]) => posting(es)));
@@ -184,6 +202,19 @@ test("place: the CV's town comes from its place line or a header line, and never
   for (const [line, want] of [["Bogotá, D.C.", "bogota"], ["Ciudad: Pasto", "pasto"], ["Cali - Colombia", "cali"], ["Python, SQL", null], ["Madrid, España", null]]) assert.equal(city(line!), want, line!);
 });
 
+test("place: a title that ends in a far city is a job there; one near the stated place, or that names it, is where it says", () => {
+  const bogota = "Bogotá, Colombia";
+  const s = snap([
+    posting("Ayudante de logística Cali", { location: bogota }), posting("Ayudante de logística Cúcuta", { location: bogota }), posting("Ayudante de logística Soacha", { location: bogota }),
+    posting("Ayudante de logística Medellín", { location: "Envigado, Colombia" }), posting("Ayudante de logística Bogotá y Cali", { location: bogota }), posting("Ayudante de logística", { location: bogota }),
+  ]);
+  const near = (city: string) => s.postings.filter((p) => placeGrade(p, seeker({ city })) === 2).map((p) => p.title.replace("Ayudante de logística", "").trim());
+  assert.deepEqual(near("bogota"), ["Soacha", "Bogotá y Cali", ""]);
+  assert.deepEqual(near("cali"), ["Cali"]);
+  assert.deepEqual(near("medellin"), ["Medellín"]);
+  assert.match(candidates(seeker({ roles: ["Ayudante de logística"], city: "cucuta" }), s, null)[0].title, /Cúcuta$/);
+});
+
 test("route: cards for a CV with a role, masked, with the role read; cards for cv-1, which names none; a typed role is searched", async () => {
   serve([...WORDS.flatMap(thrice), posting("Persona para todo", { text: fixture("cv-1") })].map((p) => ({ ...p, text: `${p.text} Escribe a rrhh@empleo.example o al 300 123 4567.` })));
   const ok = await post({ cv: fixture("cv-3") });
@@ -197,7 +228,11 @@ test("route: cards for a CV with a role, masked, with the role read; cards for c
   assert.equal(none.data.role, "");
   assert.equal(none.data.jobs[0].title, "Persona para todo"); // found by the words of the whole CV
   const typed = await post({ cv: fixture("cv-1"), role: "jefe de compras" });
-  assert.deepEqual([typed.data.role, typed.data.jobs[0].title], ["jefe de compras", "Jefe de compras"]);
+  assert.deepEqual([typed.data.role, typed.data.jobs[0].title, typed.data.noTitle], ["jefe de compras", "Jefe de compras", false]);
+  const odd = await post({ cv: fixture("cv-3"), role: "zzqx astronauta" });
+  assert.ok(odd.data.jobs.length > 0); // found by the skills of the CV
+  assert.deepEqual([odd.data.noTitle, ok.data.noTitle], [true, false]);
+  assert.equal((await post({ cv: fixture("cv-3").replace("Asesora comercial", "Asesora comercial en Empresa Ficticia S.A.") })).data.role, "Asesora comercial");
 });
 
 test("route: every refusal", async () => {

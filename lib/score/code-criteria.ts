@@ -41,8 +41,8 @@ export function hasOddCharacters(text: string): boolean {
   return ODD_ALWAYS.test(text) || lines(text).some((l) => ODD_ICON.test(l));
 }
 
-// The masked number of an identity card ("C.C.", "cédula") is not a phone.
-const PHONE_TAG_RE = /(?<!\b(?:c\.?\s?c\.?|c[eé]dula(?:\s+de\s+ciudadan[ií]a)?)[\s:.#°º]{0,3}(?:(?:n[uú]mero|nro|no|n)[\s:.#°º]{0,3})?)\[TELÉFONO\]/iu;
+// The masked number of an identity card ("C.C.", "cédula", "documento de identidad", "identificación") is not a phone.
+const PHONE_TAG_RE = /(?<!\b(?:c\.?\s?c\.?|c[eé]dula(?:\s+de\s+(?:ciudadan|extranjer)[ií]a)?|documento\s+de\s+identidad|identificaci[oó]n)[\s:.#°º]{0,3}(?:(?:n[uú]mero|nro|no|n)[\s:.#°º]{0,3})?)\[TELÉFONO\]/iu;
 
 export function atsFormat(text: string): Scored {
   const deductions: string[] = [];

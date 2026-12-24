@@ -108,10 +108,19 @@ export default function InterviewPanel({ cv, t, ui, onAnnounce, pick }: { cv: st
   useEffect(() => {
     if (phase === "asking") box.current?.focus();
     if (phase === "done") heading.current?.focus();
+    if (phase === "starting" || phase === "reading") { // the button that was pressed is gone
+      status.current?.focus({ preventScroll: true });
+      status.current?.scrollIntoView({ block: "center" });
+    }
   }, [phase, answers.length]);
 
   function reset() {
     setPhase("form"); setIv(null); setAnswers([]); setDraft(""); setItems([]); setStored(false); setProblem(null);
+  }
+
+  function restart() {
+    reset();
+    title.current?.focus();
   }
 
   function showExample() {
@@ -122,6 +131,7 @@ export default function InterviewPanel({ cv, t, ui, onAnnounce, pick }: { cv: st
   }
 
   const title = useRef<HTMLHeadingElement>(null);
+  const status = useRef<HTMLParagraphElement>(null);
   // a job card fills the box of the next interview; a running one, and real feedback, stay on screen
   const [taken, setTaken] = useState(pick);
   if (pick !== taken) {
@@ -180,8 +190,8 @@ export default function InterviewPanel({ cv, t, ui, onAnnounce, pick }: { cv: st
     }
   }
 
-  // "server" is the route's own refusal of these answers (used, expired, feedback_unavailable): the same ones would be refused again
-  const retry = phase !== "nofeedback" ? () => setProblem(null) : problem?.kind === "server" ? undefined : () => { feedback(answers); };
+  // "server" is the route's own refusal of this text (a short posting) or of these answers (used, expired, feedback_unavailable): the same would be refused again
+  const retry = problem?.kind === "server" ? undefined : () => { if (phase === "nofeedback") feedback(answers); else start(); };
   const busy = phase === "starting" || phase === "reading";
   const asking = phase === "asking" && iv ? iv.questions[answers.length] : null;
   const transcript = phase === "form" || phase === "starting" ? [] : qs.slice(0, phase === "asking" ? answers.length : TOTAL);
@@ -200,7 +210,6 @@ export default function InterviewPanel({ cv, t, ui, onAnnounce, pick }: { cv: st
           </div>
         </form>
       )}
-      {busy && <p className="small" role="status">{phase === "starting" ? i.working : i.reading}</p>}
       {transcript.length > 0 && phase !== "done" && (
         <ol className="chat" role="log" aria-label={i.list}>
           {transcript.map((q, k) => (
@@ -212,6 +221,7 @@ export default function InterviewPanel({ cv, t, ui, onAnnounce, pick }: { cv: st
           ))}
         </ol>
       )}
+      {busy && <p ref={status} tabIndex={-1} className="small" role="status">{phase === "starting" ? i.working : i.reading}</p>}
       {asking && (
         <form onSubmit={(e) => { e.preventDefault(); send(); }} className="match-form" aria-labelledby="int-current">
           <div id="int-current" className="chat-turn" lang={live} role="log" aria-label={i.interviewer}>
@@ -226,10 +236,10 @@ export default function InterviewPanel({ cv, t, ui, onAnnounce, pick }: { cv: st
         </form>
       )}
       {problem && <ProblemCard what="interview" heading="h2" p={problem} example={phase === "nofeedback" ? i.exampleLoses : undefined} t={t} onSample={showExample} onRetry={retry} onFile={() => {}} />}
-      {phase === "nofeedback" && <div className="actions sm"><button type="button" className="btn btn-secondary" onClick={reset}>{i.restart}</button></div>}
+      {phase === "nofeedback" && <div className="actions sm"><button type="button" className="btn btn-secondary" onClick={restart}>{i.restart}</button></div>}
       {phase === "done" && <Feedback items={shownItems} qs={qs} answers={given} t={ti} lang={live} headingRef={heading} />}
       {phase === "done" && stored && <span className="small">{i.stored}</span>}
-      {phase === "done" && <div className="actions sm"><button type="button" className="btn btn-secondary" onClick={reset}>{i.restart}</button></div>}
+      {phase === "done" && <div className="actions sm"><button type="button" className="btn btn-secondary" onClick={restart}>{i.restart}</button></div>}
     </section>
   );
 }

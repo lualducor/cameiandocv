@@ -82,3 +82,50 @@ test("ordinary text with a dot is not a link", () => {
     assert.ok(!carriesContact(l), l);
   }
 });
+
+test("contact data cut by a line end, or set in wide letters, is masked whole", () => {
+  for (const [text, want] of [
+    ["ana.prueba@e\nxample.com", "[CORREO]"], ["Contacto\n\nana.prueba@e\n\nxample.com\n\nBogotá", "Contacto\n\n[CORREO]\n\nBogotá"], ["ana.prue\nba@exampl\ne.com", "[CORREO]"],
+    ["ana.prueba\n@example.com", "[CORREO]"], ["ana@example\n.com", "[CORREO]"], ["ana@example.\ncom", "[CORREO]"], ["Correo: ana.prue\nba@example.com", "Correo: [CORREO]"], ["ANA@EXAM\nPLE.COM", "[CORREO]"],
+    ["300 000\n0001", "[TELÉFONO]"], ["+57 300 000\n\n0001\nBogotá", "[TELÉFONO]\nBogotá"], ["(601) 000\n0006", "[TELÉFONO]"], ["Tel: 234\n5678", "Tel: [TELÉFONO]"], ["Llamar al 300 000\n0001 en la tarde", "Llamar al [TELÉFONO] en la tarde"],
+    ["a n a . p r u e b a @ e x a m p l e . c o m", "[CORREO]"], ["Correo: a n a @ e x a m p l e . c o m", "Correo: [CORREO]"], ["a n a @ e x a\nm p l e . c o m", "[CORREO]"], ["+ 5 7 ( 3 0 0 ) 0 0 0 0 0 0 4", "[TELÉFONO]"],
+  ]) assert.equal(prepare(text), want, JSON.stringify(text));
+});
+
+test("lines that are not cut contact data stay as they are", () => {
+  for (const t of ["Ventas 2019\n2020 fue mejor", "120\n350\n4500", "Ventas: 120 350\n4500 unidades", "$ 300 000\n0000", "Salario 300 000\n0000 pesos", "Atendí 300\n5000000 de pesos", "C.C. 1020\n345678", "Cédula 10 203\n45678",
+    "2019 - 2020\n2021 - 2022", "- 2019\n- 2020", "Premios 2016\n- 2017: mejor vendedora", "Logré 45 %\n300 clientes", "1 2 3 4 5 6 7 8", "a b c d e f g h i", "• • • • • • • •", "x . y . z . w . q", "S I N O P S I S G E N E R A L", "Twitter: @ana\nNode.js"]) {
+    assert.equal(prepare(t), t);
+  }
+  for (const line of ["2019", "Perfil", "Node.js", "node.js", "300 000 0001", "3000000001", "Ana Prueba"]) { // the line above or below a whole address is not part of it
+    assert.equal(prepare(`${line}\nana@example.com\n${line}`), `${prepare(line)}\n[CORREO]\n${prepare(line)}`, line);
+  }
+});
+
+test("wide headings, Word's own bullets and a date range cut by a line end are read", () => {
+  assert.equal(normalise("E X P E R I E N C I A L A B O R A L"), "Experiencia laboral");
+  assert.equal(normalise("\uF0B7 Atendí\n\uF0A7 Vendí\n\uF095 300"), "• Atendí\n• Vendí\n\uF095 300");
+  assert.equal(normalise("Cajera, 2022 -\n\nActualidad"), "Cajera, 2022 - Actualidad");
+  assert.equal(normalise("Cajera, 2022\n- Actualidad"), "Cajera, 2022 - Actualidad");
+  assert.equal(normalise("Cajera, 2018\n- 2020\n• Vendí"), "Cajera, 2018 - 2020\n• Vendí");
+});
+
+test("a figure at a line end is not joined to the dates below it", () => {
+  for (const t of ["Personas a cargo: 35\n2012-2019", "Lideré un equipo de 32\n\n2019-2023", "Reduje costos en 30\n2015–2018 Auxiliar", "Ana Prueba, 35\n2020-2024 Vendedora", "Equipo de 35\n03-2019 - 05-2021", "Equipo de 350\n2019 -"]) assert.equal(prepare(t), t);
+  for (const t of ["Cel 300\n123-4567", "Tel 300 123\n45-67", "Cel 300 201\n2019"]) assert.match(prepare(t), /^(?:Cel|Tel) \[TELÉFONO\]$/, t); // still one phone
+});
+
+test("a bullet that starts with Present or Actual is not the end of the date above", () => {
+  for (const t of ["Cashier, Sample Store, Jan 2015 - Mar 2018\n- Present monthly figures to the owner", "Cajera, 2015 - 2018\n- Presente informes al dueño", "Cajera, 2018\n- Actual jefe de turno", "Cajera, 2018\n- Actualidad: jefa"]) assert.equal(prepare(t), t);
+  for (const end of ["Actualidad", "Presente.", "Present (2 years)", "Actualidad, Bogotá", "Actualidad | Bogotá"]) assert.equal(prepare(`Cajera, 2018\n- ${end}`), `Cajera, 2018 - ${end}`);
+});
+
+test("a mobile set in wide letters is masked with its separators", () => {
+  for (const t of ["3 0 0 1 2 3 4 5 6 7", "3 0 0 - 1 2 3 - 4 5 6 7", "3 0 0 . 1 2 3 . 4 5 6 7"]) assert.equal(prepare(t), "[TELÉFONO]", t);
+});
+
+test("a handle does not take the word above it, and a site above an address stays", () => {
+  for (const t of ["Instagram\n@ana.disena", "Excel\n@ana.disena"]) assert.equal(prepare(t), t);
+  for (const t of ["ana\n@example.com", "ana\n@example.com.co", "ana\n@example.tech"]) assert.equal(prepare(t), "[CORREO]", t);
+  for (const site of ["anaprueba.design", "ana-prueba.vercel.app"]) assert.equal(prepare(`${site}\nana@example.com`), `${site}\n[CORREO]`);
+});

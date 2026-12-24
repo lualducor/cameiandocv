@@ -1,3 +1,4 @@
+import { CITIES } from "./constants.ts";
 import type { CvQuery, Seeker } from "./query.ts";
 import type { Posting, Snapshot } from "./snapshot.ts";
 
@@ -27,6 +28,13 @@ const METRO_OF = new Map(METROS.flatMap((m) => m.map((t) => [t, m] as const)));
 const town = (s: string) => fold(s).replace(/\bd\.? ?c\.?$/, "").replace(/^cartagena de indias$/, "cartagena").replace(/^santiago de cali$/, "cali").trim();
 /** "Bogota, D.C., Colombia; Cali, Colombia" names two towns: the first part of each place. */
 const townsOf = (location: string) => location.split(";").map((l) => town(l.split(",")[0])).filter(Boolean);
+const areaOf = (t: string) => METRO_OF.get(t) ?? [t];
+const TITLE_CITY = new RegExp(`(?<![a-z])(bogota|${CITIES})[^a-z]*$`);
+/** Where the job is: the stated place, unless the title ends in a city far from it and names none of it. Some employers state their head office for every job ("Ayudante de logística Cali", Bogotá). */
+function jobTowns(p: Posting): string[] {
+  const stated = townsOf(p.location), title = fold(p.title), city = TITLE_CITY.exec(title)?.[1];
+  return !city || stated.some((t) => areaOf(city).includes(t) || title.includes(t)) ? stated : [city];
+}
 const REMOTE = /\bremot[oea]\b|\bteletrabajo\b|\bhome office\b|\bdesde casa\b/;
 const isRemote = (p: Posting) => REMOTE.test(fold(`${p.title} ${p.location}`)) && !/\bno (?:es )?remot/.test(fold(p.title));
 
@@ -55,8 +63,8 @@ export function cityOf(cv: string, query: CvQuery, snap: Snapshot): string | nul
 function workable(p: Posting, cv: Seeker): boolean {
   if (isRemote(p)) return true;
   if (!cv.city) return !cv.abroad;
-  const area = METRO_OF.get(cv.city) ?? [cv.city];
-  return townsOf(p.location).some((t) => area.includes(t));
+  const area = areaOf(cv.city);
+  return jobTowns(p).some((t) => area.includes(t));
 }
 
 /** The same rule as a grade: 2 workable, 1 another place in Colombia, 0 not remote and the CV is from abroad. */

@@ -13,7 +13,7 @@ import {
 import { cityOf } from "../../../lib/jobs/place.ts";
 import { cvQuery } from "../../../lib/jobs/query.ts";
 import type { Seeker } from "../../../lib/jobs/query.ts";
-import { candidates, rolesOf, showsAsRole } from "../../../lib/jobs/rank.ts";
+import { candidates, inTitles, rolesOf, showsAsRole, withoutEmployer } from "../../../lib/jobs/rank.ts";
 import { rerank, rerankWorstCase } from "../../../lib/jobs/rerank.ts";
 import { loadSnapshot } from "../../../lib/jobs/snapshot.ts";
 import { loadVectors, nearest } from "../../../lib/jobs/vectors.ts";
@@ -89,8 +89,9 @@ export async function POST(request: Request) {
   }));
   console.info(`jobs: ok n=${jobs.length} graded=${graded !== null}`);
   return Response.json({
-    date: snap.snapshot_date, role: role ?? roles.find((r) => showsAsRole(r, snap)) ?? "", graded: graded !== null,
+    date: snap.snapshot_date, role: role ?? withoutEmployer(roles.find((r) => showsAsRole(r, snap)) ?? ""), graded: graded !== null,
     remoteOnly: graded !== null && seeker.abroad, // the grading dropped every job that is not remote
+    noTitle: role !== undefined && !inTitles(role, snap),
     vectors: near !== null, // the embedding of this search took part in the candidates; the daily refresh reads it, the page does not
     jobs,
   });

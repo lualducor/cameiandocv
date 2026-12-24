@@ -129,7 +129,7 @@ const cases: [string, Handler, string][] = [
 ];
 for (const [name, handler, copy] of cases) {
   test(`${name}: shows its copy and offers the example`, async ({ page }) => {
-    await mock(page, handler);
+    const first = await mock(page, handler);
     await page.goto("/");
     await page.locator("#cv-file").setInputFiles(fixture("cv-ficticio.docx"));
     const alert = page.locator(".state-card[role=alert]");
@@ -137,9 +137,12 @@ for (const [name, handler, copy] of cases) {
     await expect(alert).not.toContainText("{");
     await expect(alert.getByRole("button", { name: /example/ })).toBeVisible();
     if (!name.startsWith("429")) {
-      await alert.getByRole("button", { name: RETRY }).click();
-      await expect(page.getByRole("button", { name: SAMPLE_BTN })).toBeVisible();
-      await expect(page.locator(".state-card[role=alert]")).toHaveCount(0);
+      await page.unroute("**/api/score");
+      const again = await mock(page);
+      await alert.getByRole("button", { name: RETRY }).click(); // the same file, not chosen again
+      await expect(page.getByRole("heading", { level: 1 })).toContainText("out of 100");
+      expect(again).toHaveLength(1);
+      expect(again[0].body).toBe(first[0].body);
     }
   });
 }
@@ -185,7 +188,7 @@ test("PDF without a text layer shows the unreadable copy and makes no request", 
   const calls = await mock(page);
   await page.goto("/");
   await page.locator("#cv-file").setInputFiles(fixture("cv-sin-texto.pdf"));
-  await expect(page.locator(".state-card[role=alert]")).toContainText("We could not read the text");
+  await expect(page.locator(".state-card[role=alert]")).toContainText("a scanned PDF or a damaged file");
   expect(calls).toHaveLength(0);
 });
 
