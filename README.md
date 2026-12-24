@@ -27,7 +27,7 @@ result <---------------------------------- JSON: total + criteria + fixes
 
 ## Jobs that fit the CV
 
-After the score, the page lists up to 5 job postings that fit the CV, from a snapshot of employers' own sites (`data/snapshot.json`). Each card links to the employer's page and fills the posting box of the match or of the interview. `POST /api/jobs` takes JSON `{cv, role?}`, masks emails and phones, and reads the role, skills and city from the CV by code (`lib/jobs/query.ts`). Then:
+After the score, the page lists up to 5 job postings that fit the CV, from a snapshot of employers' career pages (`data/snapshot.json`). Each card links to the employer's page and fills the posting box of the match or of the interview. `POST /api/jobs` takes JSON `{cv, role?}`, masks emails and phones, and reads the role, skills and city from the CV by code (`lib/jobs/query.ts`). Then:
 
 1. Code picks 20 candidates (`lib/jobs/rank.ts`): BM25 over title and text, joined by reciprocal rank fusion with the postings closest to the CV by vector (Amazon Titan Text Embeddings V2, one call per search; `lib/jobs/vectors.ts`). Postings in the CV's city, its metropolitan area, or remote go first (`lib/jobs/place.ts`).
 2. Amazon Nova 2 Lite grades the 20 for occupation and level (`lib/jobs/rerank.ts`). Code grades the place, sets the order and drops poor cards, so fewer than 5 can show. The model returns only ids and numbers: every text on a card comes from the snapshot.
@@ -130,7 +130,7 @@ Amplify runs several server instances, so the limits are counted in one DynamoDB
 - One item per visitor, route and clock hour. Its key is `HMAC-SHA256(INTERVIEW_SECRET, label | route | hour | visitor)`, where the visitor is the IPv4 address or the IPv6 /64, so the table shows no address and nothing that links two hours or two routes. It holds two counts and the expiry.
 - One item per UTC day: what is spent plus held, the graded searches, and the random ids of the interviews that wait for feedback, each with the time its hold ends.
 - Each change is one conditional `UpdateItem`, so instances cannot pass a limit together. DynamoDB deletes expired items on its own schedule, often within a few days.
-- To keep a flood off the table, an instance repeats a refusal without asking again: for 1 second when the day has no room or no free interview, for 3 seconds for a visitor over a limit.
+- To keep a flood off the table, an instance repeats a refusal without asking again: for 1 second when the day has no room or no free interview, for 3 seconds for a visitor over a limit. A score or a match on a full day still reads the day's count each time.
 - If the table fails or does not answer within about 1 second (0.3 s after a first timeout, until it answers again), that operation is counted in the memory of the instance and the log gets `counters: table_failed reason=<code>`. During such a failure each instance counts alone, so the limits and the budget multiply by the number of instances. Memory starts from zero, so what the table had already counted is not included. A write that times out may still land: a charge, a hold or a visit then counts twice, and a lost refund stays counted. The one thing that can go uncounted is a real cost above its worst-case charge, when the write that books it fails twice. With the table or the secret unset, everything is counted in memory and the log says so once per instance, at its first count.
 
 ## Built with the AWS Agent Toolkit

@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { POST } from "../app/api/score/route.ts";
 import { SAMPLE_CV_TEXT, SAMPLE_CV_TEXT_EN } from "../app/lib/sample-cv.ts";
+import { DICT } from "../app/lib/i18n.ts";
+import { ERRORS } from "../lib/interview/constants.ts";
 import { ERROR_MODEL } from "../lib/score/constants.ts";
 import { toolReply, withBedrock } from "./helpers.ts";
 
@@ -24,5 +26,15 @@ test("/api/score: the error text follows the CV's language (English CV, Spanish 
     assert.equal((await unknown.json()).error.startsWith("El texto es muy corto"), true); // language not known: Spanish, as before
   } finally {
     console.error = quiet;
+  }
+});
+
+// a call is refused when its own worst case does not fit: a smaller one may still pass, and other interviews can give room back
+test("the texts for a full day do not say that all the free use of the day is over", () => {
+  for (const lang of ["en", "es"] as const) {
+    const { daily, feedbackDaily } = DICT[lang].states;
+    for (const text of [daily.body, feedbackDaily.body(true), ERRORS.feedback_daily_limit[lang]]) assert.doesNotMatch(text, /used up|is over|se agot/);
+    assert.match(daily.body, /Come back tomorrow|Vuelve mañana/);
+    assert.match(feedbackDaily.body(true), /20 (minutes|minutos)/);
   }
 });

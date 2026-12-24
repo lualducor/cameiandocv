@@ -45,7 +45,7 @@ async function score(request: Request, ip: string): Promise<Response> {
   if (!rate.allowed) return Response.json({ error: ERROR_RATE, retryAfter: rate.retryAfter }, { status: 429, headers: { "Retry-After": String(rate.retryAfter) } });
   const state = { paid: false };
   const res = await answer(request, state);
-  if (!res.ok && !state.paid) await rate.giveBack(false); // nothing was paid: the input was refused (400, 413, 415, 422), or the calls were. A paid failure keeps its slot
+  if (!res.ok && !state.paid) await rate.giveBack(false); // the input was refused (400, 413, 415, 422), the day had no room, or Bedrock refused the calls in the end, even if an earlier one ran. Any other failure after a call keeps the slot
   return res;
 }
 

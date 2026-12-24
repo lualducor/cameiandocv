@@ -8,8 +8,8 @@ const fixture = (n: string) => path.join(__dirname, "fixtures", n);
 
 // No model key on this machine: every test answers /api/score itself.
 const COPY = {
-  en: { daily: "The free scores, matches and interviews of today are used up. Come back tomorrow", rate: "You can try again in 42 minutes", example: /See the example|See an example/, scores: "limit of scores for this hour", matches: "limit of matches for this hour", interviews: "limit of interviews for this hour" },
-  es: { daily: "Los puntajes, las comparaciones y las entrevistas gratuitas de hoy se agotaron. Vuelve mañana", rate: "Puedes volver a intentarlo en 42 minutos", example: /Ver el ejemplo|Ver un ejemplo/, scores: "límite de puntajes de esta hora", matches: "límite de comparaciones de esta hora", interviews: "límite de entrevistas de esta hora" },
+  en: { daily: "There is not enough free use left today for this. Come back tomorrow", rate: "You can try again in 42 minutes", example: /See the example|See an example/, scores: "limit of scores for this hour", matches: "limit of matches for this hour", interviews: "limit of interviews for this hour" },
+  es: { daily: "Lo que queda hoy del uso gratuito no alcanza para esto. Vuelve mañana", rate: "Puedes volver a intentarlo en 42 minutos", example: /Ver el ejemplo|Ver un ejemplo/, scores: "límite de puntajes de esta hora", matches: "límite de comparaciones de esta hora", interviews: "límite de entrevistas de esta hora" },
 };
 
 for (const lang of ["en", "es"] as const) {
