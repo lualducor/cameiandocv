@@ -33,8 +33,8 @@ test("/api/score: the error text follows the CV's language (English CV, Spanish 
 test("the texts for a full day do not say that all the free use of the day is over", () => {
   for (const lang of ["en", "es"] as const) {
     const { daily, feedbackDaily } = DICT[lang].states;
-    for (const text of [daily.body, feedbackDaily.body(true), ERRORS.feedback_daily_limit[lang]]) assert.doesNotMatch(text, /used up|is over|se agot/);
-    assert.match(daily.body, /Come back tomorrow|Vuelve mañana/);
+    for (const text of [daily.body("D", "T"), feedbackDaily.body(true), ERRORS.feedback_daily_limit[lang]]) assert.doesNotMatch(text, /used up|is over|se agot/);
+    assert.match(daily.body("D", "T"), /Come back after T on D|Vuelve a partir del D a las T/);
     assert.match(feedbackDaily.body(true), /20 (minutes|minutos)/);
   }
 });

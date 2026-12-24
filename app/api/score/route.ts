@@ -4,7 +4,7 @@ import { crowdedResponse, dailyResponse, errorResponse, errorText } from "../../
 import { detectLang } from "../../../lib/score/lang.ts";
 import { canAfford } from "../../../lib/score/daily-cap.ts";
 import { ScoreError, callModel, scoreWorstCase } from "../../../lib/score/model.ts";
-import { clientIp, rateLimit, takeSlot } from "../../../lib/score/rate-limit.ts";
+import { clientIp, rateLimit, takeRequest, takeSlot } from "../../../lib/score/rate-limit.ts";
 import type { RateMap } from "../../../lib/score/rate-limit.ts";
 import { scoreCv } from "../../../lib/score/score.ts";
 import { prepare } from "../../../lib/score/text.ts";
@@ -12,6 +12,8 @@ import { prepare } from "../../../lib/score/text.ts";
 const ERROR_RATE = "Solo puedes hacer tres análisis por hora. Vuelve en una hora.";
 const SCORES_PER_HOUR = 3; // delivered scores per visitor per hour; the visitor texts say three. Many people can share one address
 const visits: RateMap = new Map();
+const requests: RateMap = new Map();
+const tooMany = (retryAfter: number) => Response.json({ error: ERROR_RATE, retryAfter }, { status: 429, headers: { "Retry-After": String(retryAfter) } });
 
 /** A delivered score and a paid failure keep the visitor's slot; `paid`: a model call may have run. */
 async function answer(request: Request, state: { paid: boolean }): Promise<Response> {
@@ -41,8 +43,10 @@ async function answer(request: Request, state: { paid: boolean }): Promise<Respo
 }
 
 async function score(request: Request, ip: string): Promise<Response> {
+  const all = takeRequest(requests, ip, Date.now());
+  if (!all.allowed) return tooMany(all.retryAfter);
   const rate = await takeSlot("score", visits, ip, Date.now(), rateLimit(SCORES_PER_HOUR)); // takes the slot first, so parallel requests cannot all pass
-  if (!rate.allowed) return Response.json({ error: ERROR_RATE, retryAfter: rate.retryAfter }, { status: 429, headers: { "Retry-After": String(rate.retryAfter) } });
+  if (!rate.allowed) return tooMany(rate.retryAfter);
   const state = { paid: false };
   const res = await answer(request, state);
   if (!res.ok && !state.paid) await rate.giveBack(false); // the input was refused (400, 413, 415, 422), the day had no room, or Bedrock refused the calls in the end, even if an earlier one ran. Any other failure after a call keeps the slot

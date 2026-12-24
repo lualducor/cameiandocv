@@ -524,7 +524,7 @@ test("routes: with a table that never answers, a score is still delivered", asyn
 });
 
 const START = { cv: SAMPLE_CV_TEXT_EN, posting: SAMPLE_POSTING_EN, lang: "en" };
-const prefix = (n: number) => `2001:db8:0:${n.toString(16)}::1`;
+const prefix = (n: number) => `2001:db8:${n.toString(16)}::1`; // a visitor of its own: IPv6 counts by /56
 
 test("attack: interviews from many addresses, never answered, leave scores and matches open; the refused ones say why and keep their slot", async () => {
   const t = new FakeTable();
@@ -554,14 +554,14 @@ for (const [name, prepare] of [
 ] as [string, () => Promise<void>][]) {
   test(`attack: a flood of interviews on ${name} does not throttle the day's item, so no budget starts in memory`, async () => {
     const t = new FakeTable(), iv = interviewSend();
-    let writes = 0, throttled = 0;
+    let writes = 0, throttled = 0, visitor = 100;
     const lines = await withTable(t, () => at(NOW, async () => {
       const [ask] = await routes("interview");
       await prepare();
       t.fault = (i) => (i.UpdateExpression && isDay(i) && ++writes > 40 ? (throttled++, Promise.reject(awsError("ThrottlingException"))) : undefined);
       const end = performance.now() + 400;
-      await withBedrock(iv.send, () => Promise.all(Array.from({ length: 30 }, async (_, w) => {
-        while (performance.now() < end) assert.equal((await send(ask, START, prefix(w))).status, 503);
+      await withBedrock(iv.send, () => Promise.all(Array.from({ length: 30 }, async () => {
+        while (performance.now() < end) assert.equal((await send(ask, START, prefix(visitor++))).status, 503); // each a new visitor: one alone would meet the bound of its requests
       })));
     }));
     assert.deepEqual([throttled, iv.seen.length, lines], [0, 0, []]);
@@ -576,7 +576,7 @@ test("interview: once the calls of the hour are used up, a visitor who insists h
       assert.equal((await send(ask, START)).status, 502);
       assert.equal(down.seen.length, 2);
       const n = dayWrites(t);
-      for (let i = 0; i < 100; i++) assert.equal((await send(ask, START)).status, 429);
+      for (let i = 0; i < 50; i++) assert.equal((await send(ask, START)).status, 429); // under the 60 requests an instance reads
       assert.equal(dayWrites(t) - n, 2); // one hold, given back
       assert.equal(down.seen.length, 2);
     }));

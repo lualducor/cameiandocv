@@ -92,6 +92,7 @@ test("interview: feedback unavailable keeps every question and answer on the pag
   await expect(page.locator(".chat-turn")).toHaveCount(5);
   for (const x of sample.qa) await expect(page.locator(".chat")).toContainText(x.answer);
   expect(calls).toHaveLength(2); // no second feedback call
+  await expect(page.locator(".state-card[role=alert]").getByRole("button", { name: "Try again" })).toHaveCount(0); // sent once: the server would refuse it
   await expect(page.getByRole("button", { name: "Send answer" })).toHaveCount(0);
   await page.getByRole("button", { name: "Start a new interview" }).click();
   await expect(page.getByRole("button", { name: "Start the interview" })).toBeVisible();
@@ -124,6 +125,52 @@ for (const lang of ["en", "es"] as const) for (const [code, late] of [["feedback
     if (!again) return expect(retry).toHaveCount(0);
     await retry.click();
     await expect(page.getByRole("heading", { level: 3, name: i.feedbackTitle })).toBeVisible();
+    expect(calls).toHaveLength(3);
+    expect(calls[2]).toEqual(calls[1]);
+  });
+}
+
+test("interview: the connection drops on the last answer; Try again sends the same answers", async ({ page }) => {
+  const sample = INTERVIEW_SAMPLES.en;
+  const calls = await mock(page, (n, _, r) => (n === 1 ? r.fulfill({ json: { kind: "questions", lang: "en", interview: interviewOf("en") } })
+    : n === 2 ? r.abort() : r.fulfill({ json: { kind: "feedback", lang: "en", items: sample.items } })));
+  await page.goto("/");
+  await page.getByRole("button", { name: "See an example" }).click();
+  await page.getByRole("button", { name: "Start the interview" }).click();
+  for (let k = 0; k < 5; k++) {
+    await page.getByLabel("Your answer").fill(sample.qa[k].answer);
+    await page.getByRole("button", { name: k === 4 ? "Send last answer and get feedback" : "Send answer" }).click();
+  }
+  const alert = page.locator(".state-card[role=alert]");
+  await expect(alert).toContainText("Check your internet and try again");
+  await alert.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByRole("heading", { level: 3, name: "Feedback on your answers" })).toBeVisible();
+  expect(calls).toHaveLength(3);
+  expect(calls[2]).toEqual(calls[1]);
+});
+
+for (const [name, left] of [["the interview outlives the wait", 30], ["the interview ends before the wait", 5]] as const) {
+  test(`interview: a 429 on the feedback, ${name}: Try again works only when the wait is over, and only if it can`, async ({ page }) => {
+    const sample = INTERVIEW_SAMPLES.en;
+    await page.clock.install();
+    const calls = await mock(page, (n, _, r) => (n === 1 ? r.fulfill({ json: { kind: "questions", lang: "en", interview: { ...interviewOf("en"), exp: Date.now() + left * 60_000 } } })
+      : n === 2 ? r.fulfill({ status: 429, headers: { "retry-after": "330" }, json: { error: "x", code: "budget" } }) : r.fulfill({ json: { kind: "feedback", lang: "en", items: sample.items } })));
+    await page.goto("/");
+    await page.getByRole("button", { name: "See an example" }).click();
+    await page.getByRole("button", { name: "Start the interview" }).click();
+    for (let k = 0; k < 5; k++) {
+      await page.getByLabel("Your answer").fill(sample.qa[k].answer);
+      await page.getByRole("button", { name: k === 4 ? "Send last answer and get feedback" : "Send answer" }).click();
+    }
+    const alert = page.locator(".state-card[role=alert]"), retry = alert.getByRole("button", { name: "Try again" });
+    await expect(alert).toContainText("You can try again in 6 minutes");
+    if (left === 5) return expect(retry).toHaveCount(0);
+    await expect(retry).toBeDisabled();
+    await page.clock.fastForward(5 * 60_000);
+    await expect(retry).toBeDisabled();
+    await page.clock.fastForward(61_000);
+    await retry.click();
+    await expect(page.getByRole("heading", { level: 3, name: "Feedback on your answers" })).toBeVisible();
     expect(calls).toHaveLength(3);
     expect(calls[2]).toEqual(calls[1]);
   });

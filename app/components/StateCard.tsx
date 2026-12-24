@@ -5,7 +5,7 @@ import type { Dict } from "../lib/i18n";
 import UploadButton from "./UploadButton";
 
 export type Problem =
-  | { kind: "rate"; minutes: number | null }
+  | { kind: "rate"; minutes: number | null; again?: boolean } // again: the interview is still valid when the wait is over
   | { kind: "feedbackDaily"; again: boolean } // again: the interview is still valid when a place may be free
   | { kind: "daily" | "crowded" | "busy" | "unavailable" | "network" | "tooLarge" | "unreadable" | "invalid" | "language" }
   | { kind: "server"; msg: string; lang?: string | null }; // lang: language of msg, when the server said
@@ -26,6 +26,7 @@ const ICON: Record<string, React.ReactNode> = {
 };
 
 const SLOW_AFTER_MS = 15_000;
+const DAY_MS = 86_400_000;
 
 export function Loading({ t, reading }: { t: Dict; reading: boolean }) {
   const [slow, setSlow] = useState(false);
@@ -55,11 +56,20 @@ export function Loading({ t, reading }: { t: Dict; reading: boolean }) {
   );
 }
 
-/** `what`: the limit a 429 is about. `example`: the label of the button that opens the stored example. */
-export function ProblemCard({ p, what, example, t, onSample, onRetry, onFile, heading: H = "h1" }: { p: Problem; what: "score" | "match" | "interview"; example?: string; t: Dict; onSample: () => void; onRetry: () => void; onFile: (f: File) => void; heading?: "h1" | "h2" }) {
+/** `what`: the limit a 429 is about. `onRetry`: left out when trying again cannot work. `example`: the label of the button that opens the stored example. */
+export function ProblemCard({ p, what, example, t, onSample, onRetry, onFile, heading: H = "h1" }: { p: Problem; what: "score" | "match" | "interview"; example?: string; t: Dict; onSample: () => void; onRetry?: () => void; onFile: (f: File) => void; heading?: "h1" | "h2" }) {
   const s = t.states;
+  const [reset] = useState(() => (Math.floor(Date.now() / DAY_MS) + 1) * DAY_MS); // the day of the budget begins at 00:00 UTC
+  const wait = p.kind === "rate" && p.again ? (p.minutes ?? 60) * 60_000 : 0; // the same answers can go again, but not before
+  const [waiting, setWaiting] = useState(wait > 0);
+  useEffect(() => {
+    if (!wait) return;
+    const end = Date.now() + wait;
+    const id = setInterval(() => { if (Date.now() >= end) setWaiting(false); }, 1000); // one long timer would stop while the computer sleeps
+    return () => clearInterval(id);
+  }, [wait]);
   const head = p.kind === "rate" ? s.rate.title[what] : p.kind === "server" ? s.server.title : s[p.kind].title;
-  const body = p.kind === "rate" ? s.rate.body(p.minutes) : p.kind === "server" ? p.msg : p.kind === "feedbackDaily" ? s.feedbackDaily.body(p.again) : s[p.kind].body;
+  const body = p.kind === "rate" ? s.rate.body(p.minutes) : p.kind === "server" ? p.msg : p.kind === "feedbackDaily" ? s.feedbackDaily.body(p.again) : p.kind === "daily" ? s.daily.body(new Date(reset).toLocaleDateString(t.htmlLang, { weekday: "long" }), new Date(reset).toLocaleTimeString(t.htmlLang, { hour: "numeric", minute: "2-digit" })) : s[p.kind].body;
   const pick = p.kind === "tooLarge" || p.kind === "unreadable" || p.kind === "invalid" || p.kind === "language";
   return (
     <div className="state-card" role="alert">
@@ -67,11 +77,11 @@ export function ProblemCard({ p, what, example, t, onSample, onRetry, onFile, he
       <H>{head}</H>
       <p className="sec" lang={p.kind === "server" ? (p.lang ?? "es") : undefined}>{body}</p>
       <div className="actions sm">
-        {p.kind === "rate" || p.kind === "daily" || (p.kind === "feedbackDaily" && !p.again) ? (
+        {p.kind === "daily" || ((p.kind === "rate" || p.kind === "feedbackDaily") && !p.again) ? (
           <button type="button" className="btn btn-primary" onClick={onSample}>{example ?? s.example}</button>
         ) : (
           <>
-            {pick ? <UploadButton primary onFile={onFile}>{s.another}</UploadButton> : <button type="button" className="btn btn-primary" onClick={onRetry}>{s.retry}</button>}
+            {pick ? <UploadButton primary onFile={onFile}>{s.another}</UploadButton> : onRetry && <button type="button" className="btn btn-primary" disabled={waiting} onClick={onRetry}>{s.retry}</button>}
             <button type="button" className="btn btn-secondary" onClick={onSample}>{example ?? s.example}</button>
           </>
         )}

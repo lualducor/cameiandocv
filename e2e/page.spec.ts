@@ -303,3 +303,72 @@ test("a slow score, Spanish: the same line in Spanish", async ({ page }) => {
   await expect(page.getByText("Esto puede tardar hasta un minuto.")).toBeVisible();
   release();
 });
+
+test("a late answer of an abandoned upload changes nothing: not the start page, not the next CV's result", async ({ page }) => {
+  let release: () => void = () => {};
+  const held = new Promise<void>((r) => (release = r));
+  let answered = 0;
+  const calls = await mock(page, async (r) => {
+    if (calls.length === 3) return r.fulfill({ json: SAMPLE_RESULT_EN_CV });
+    await held;
+    await r.fulfill({ json: SAMPLE_RESULT });
+    answered++;
+  });
+  await page.goto("/");
+  const start = page.getByRole("button", { name: SAMPLE_BTN });
+  for (let n = 1; n <= 2; n++) {
+    await page.locator("#cv-file").setInputFiles(fixture("cv-ficticio.docx"));
+    await expect.poll(() => calls.length).toBe(n);
+    await page.locator(".wordmark").click();
+    await expect(start).toBeVisible();
+  }
+  await page.locator("#cv-file").setInputFiles(fixture("cv-fictional-en.docx"));
+  const h = page.getByRole("heading", { level: 1 });
+  await expect(h).toHaveText("Your score: 71 out of 100");
+  release();
+  await expect.poll(() => answered).toBe(2);
+  await page.waitForTimeout(300); // time for the page to show a late answer, if it did
+  await expect(h).toHaveText("Your score: 71 out of 100");
+});
+
+test("a late answer does not bring the visitor back from the start page", async ({ page }) => {
+  let release: () => void = () => {};
+  const held = new Promise<void>((r) => (release = r));
+  let answered = false;
+  const calls = await mock(page, async (r) => { await held; await r.fulfill({ status: 503, json: { error: "x" } }); answered = true; });
+  await page.goto("/");
+  await page.locator("#cv-file").setInputFiles(fixture("cv-ficticio.docx"));
+  await expect.poll(() => calls.length).toBe(1);
+  await page.locator(".wordmark").click();
+  release();
+  await expect.poll(() => answered).toBe(true);
+  await page.waitForTimeout(300);
+  await expect(page.getByRole("button", { name: SAMPLE_BTN })).toBeVisible();
+});
+
+test("the page refuses to be framed, sends no full referrer to other sites, and its fonts load under the policy", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  const res = await page.goto("/");
+  expect(res!.headers()["content-security-policy"]).toBe("frame-ancestors 'none'; object-src 'none'; base-uri 'none'");
+  expect(res!.headers()["referrer-policy"]).toBe("strict-origin-when-cross-origin");
+  expect(await page.evaluate(async () => { await document.fonts.ready; return [...document.fonts].some((f) => f.status === "loaded"); })).toBe(true);
+  expect(errors).toEqual([]);
+});
+
+test("text boxes have a border of at least 3:1 against the page and their own fill", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: SAMPLE_BTN }).click();
+  for (const id of ["#job-role", "#posting", "#int-posting"]) {
+    const ratios = await page.locator(id).evaluate((el) => {
+      const lum = (css: string) => {
+        const [r, g, b, a = 1] = css.match(/[\d.]+/g)!.map(Number), under = [247, 244, 238]; // --page, below a transparent border
+        const [x, y, z] = [r, g, b].map((v, i) => (v * a + under[i] * (1 - a)) / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+        return 0.2126 * x + 0.7152 * y + 0.0722 * z;
+      };
+      const s = getComputedStyle(el), border = lum(s.borderTopColor);
+      return [getComputedStyle(document.body).backgroundColor, s.backgroundColor].map(lum).map((l) => (Math.max(l, border) + 0.05) / (Math.min(l, border) + 0.05));
+    });
+    for (const r of ratios) expect(r, id).toBeGreaterThanOrEqual(3);
+  }
+});

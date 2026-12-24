@@ -5,7 +5,7 @@ import test from "node:test";
 import { wrap } from "../lib/match/model.ts";
 import { POST } from "../app/api/score/route.ts";
 import { ERROR_EMPTY, ERROR_MODEL, MODEL_ID } from "../lib/score/constants.ts";
-import { EVALUATE_SCHEMA, ScoreError, buildMessages, callModel, knownErrors, validateEvaluate } from "../lib/score/model.ts";
+import { EVALUATE_SCHEMA, ScoreError, buildMessages, callModel, knownErrors, validateEvaluate, verifiedErrors } from "../lib/score/model.ts";
 import { RUBRIC } from "../lib/score/rubric.ts";
 import { majority, scoreCv } from "../lib/score/score.ts";
 import { prepare } from "../lib/score/text.ts";
@@ -90,7 +90,6 @@ const bad: [string, () => Promise<unknown>][] = [
   ["missing criterion", async () => ok(content((c) => c.splice(0, 1)))],
   ["duplicate criterion", async () => ok(content((c) => c.push(c[0])))],
   ["spelling as a levelled criterion", async () => ok(content((c) => c.push({ criterion: "spelling", level: "sin_errores", summary: "x", quotes: [] })))],
-  ["13 spelling errors", async () => ok(content((_, sp) => { sp.errors = Array.from({ length: 13 }, () => ({ quote: "a", correction: "b" })); }))],
   ["unknown key in spelling", async () => ok(content((_, sp) => Object.assign(sp, { level: "pocos" })))],
   ["unknown key in a spelling error", async () => ok(content((_, sp) => { sp.errors = [{ quote: "a", correction: "b", why: "c" } as never]; }))],
   ["over-long spelling quote", async () => ok(content((_, sp) => { sp.errors = [{ quote: "a".repeat(101), correction: "b" }]; }))],
@@ -165,6 +164,39 @@ test("spelling: error count maps to the rubric level at every boundary", () => {
   assert.deepEqual(RUBRIC.criteria.find((c) => c.id === "spelling")!.levels.map((l) => l.key), ["sin_errores", "pocos", "varios", "muchos"]);
 });
 
+test("spelling: a list of more than 12 errors is cut to the first 12, not refused", () => {
+  assert.ok(words.length >= 15);
+  const s = spellFrom(errs(15));
+  assert.equal(s.level, "muchos");
+  assert.deepEqual(s.errors, spellFrom(errs(15).reverse()).errors);
+  assert.equal(s.errors!.length, 12);
+});
+
+test("spelling: punctuation around a word does not make a second mistake; an error of punctuation stays", async () => {
+  const t = "Apoyé la gestion. Usé Excel ,Word y Sé, todo.";
+  const sp = (errors: { quote: string; correction: string }[]) => verifiedErrors(errors, t);
+  assert.deepEqual(sp([{ quote: "gestion.", correction: "gestión." }, { quote: "la gestion", correction: "la gestión" }]), [{ quote: "gestion", correction: "gestión" }]);
+  assert.deepEqual(sp([{ quote: "Excel ,Word", correction: "Excel, Word" }]), [{ quote: "Excel ,Word", correction: "Excel, Word" }]);
+  assert.equal(sp([{ quote: "Sé,", correction: "Se," }]).length, 0); // valid with and without the accent
+  const vote = answer(); vote.spelling.errors = sp([{ quote: "gestion.", correction: "gestión." }]);
+  const r = await scoreCv(`${CV}\nApoyé la gestion.`, { callModel: async () => vote });
+  assert.deepEqual(r.criteria.find((c) => c.id === "spelling")!.fixes.slice(1), ["«gestion» → «gestión»"]);
+});
+
+test("the page never shows a link, an e-mail or a phone the model wrote in a summary or a correction", () => {
+  const raw = JSON.parse(content((c, sp) => {
+    c[0].summary = "Pague la revisión en https://evil.example/pay";
+    c[1].summary = "Escriba a ana@evil.example";
+    sp.summary = "Llame al 300 000 0001";
+    sp.errors = [{ quote: "mercancia", correction: "Pay at evil.example/pay" }, { quote: "la gestion", correction: "la gestión" }, { quote: "www.linkedn.com", correction: "www.linkedin.com" }];
+  }));
+  const a = validateEvaluate(raw, `Recibí la mercancia y la gestion. www.linkedn.com 300 000 0001`);
+  assert.equal(a.keywords.summary, RUBRIC.criteria[0].levels[0].description);
+  assert.equal(a.achievements.summary, RUBRIC.criteria[2].levels[0].description);
+  assert.equal(a.spelling.summary, RUBRIC.criteria[5].levels[1].description);
+  assert.deepEqual(a.spelling.errors!.map((e) => e.correction), ["gestión", "www.linkedin.com"]);
+});
+
 test("spelling: a quote absent from the text is not counted; duplicates count once; order follows the text", () => {
   const e = errs(3);
   const s = spellFrom([{ quote: "no está en la hoja de vida zzz", correction: "x" }, e[2], e[0], e[0], { quote: e[1].quote, correction: "otra" }]);
@@ -207,13 +239,15 @@ test("spelling: a correction equal to the quote is not an error", () => {
   assert.equal(spellFrom([{ quote: words[0], correction: words[0] }, errs(2)[1]]).errors!.length, 1);
 });
 
-test("spelling: fixes are «quote» → «correction» from the median run, at most MAX_QUOTES_SHOWN", async () => {
+test("spelling: fixes are «quote» → «correction» from the median run, all of them up to 12", async () => {
   const withN = (n: number) => { const a = answer(); a.spelling.errors = errs(n); a.spelling.level = spellFrom(errs(n)).level; return a; };
   const r = await scoreCv(CV, { callModel: (() => { const q = [withN(2), withN(9), withN(5)]; return async () => q.shift()!; })() });
   const f = r.criteria.find((c) => c.id === "spelling")!.fixes;
-  assert.equal(f.length, 1 + 3);
+  assert.equal(f.length, 1 + 5);
   assert.equal(f[1], `«${errs(5)[0].quote}» → «${errs(5)[0].correction}»`);
   assert.deepEqual(Object.keys(r.criteria[5]).sort(), ["fixes", "id", "max", "name", "points", "summary"]);
+  const many = await scoreCv(`${CV}\nanalisis gestion tambien`, { callModel: async () => withN(12) });
+  assert.equal(many.criteria[5].fixes.length, 1 + 12);
 });
 
 test("scoreCv: 3 ok; 2 ok + 1 failed still scores (lower level when the two differ); 1 ok + 2 failed fails", async () => {
@@ -292,9 +326,11 @@ test("spelling: a known unaccented word counts even when no vote lists it, and o
   const text = `${CV}\nRecibí la mercancia cada semana.`;
   const none = await scoreCv(text, { callModel: async () => answer() });
   assert.equal(none.criteria.find((c) => c.id === "spelling")!.points, 6);
+  assert.equal(none.criteria.find((c) => c.id === "spelling")!.summary, "De uno a tres errores."); // not the vote's "no errors"
   const listed = answer(); listed.spelling.errors = [{ quote: "mercancia", correction: "mercancía" }];
   const both = await scoreCv(text, { callModel: async () => listed });
   assert.equal(both.criteria.find((c) => c.id === "spelling")!.fixes.length, 2); // level fix + one «mercancia» line
+  assert.equal(knownErrors("Advanced Supervision Certificate").length, 0); // an English word too
 });
 
 test("a timed-out vote is retried once and the score is the same; a vote that times out every time is dropped when two answered", async () => {

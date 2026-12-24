@@ -66,6 +66,11 @@ export function hit(map: RateMap, ip: string, now: number, max = rateLimit()): {
   return { allowed: false, retryAfter: Math.max(1, Math.ceil((entry.start + RATE_WINDOW_MS - now) / 1000)) };
 }
 
+// Every request of a visitor to a score, match or interview route, refused ones included, in this instance's memory: a refused one gives its slot back, so without this it could repeat its CPU cost without end.
+// Far above what a few people behind one address send. shortcut: each instance counts alone, count on the shared table if refused floods are seen across many.
+const REQUESTS_PER_HOUR = 60;
+export const takeRequest = (map: RateMap, ip: string, now: number) => hit(map, ip, now, Math.max(REQUESTS_PER_HOUR, rateLimit()));
+
 /** Gives the slot back: the request was refused or failed. `paid` = model calls were made, which count toward FAILED_MAX. */
 export function release(map: RateMap, ip: string, paid: boolean): void {
   const entry = map.get(ip);
@@ -74,13 +79,13 @@ export function release(map: RateMap, ip: string, paid: boolean): void {
   if (paid) entry.failed++;
 }
 
-// The visitor's key: IPv4 written inside IPv6 is that IPv4; other IPv6 is its /64, since one line holds a whole one.
+// The visitor's key: IPv4 written inside IPv6 is that IPv4; other IPv6 is its /56, since one home line can hold a whole one.
 function network(ip: string): string {
   if (isIP(ip) !== 6) return ip;
   const short = new URL(`http://[${ip.split("%")[0]}]`).hostname.slice(1, -1); // canonical: hex groups, one "::"
   const [head, tail] = short.split("::").map((part) => (part ? part.split(":") : []));
   const g = tail ? [...head, ...Array<string>(8 - head.length - tail.length).fill("0"), ...tail] : head;
-  if (g.slice(0, 6).join(":") !== "0:0:0:0:0:ffff") return `${g.slice(0, 4).join(":")}::/64`;
+  if (g.slice(0, 6).join(":") !== "0:0:0:0:0:ffff") return `${g.slice(0, 3).join(":")}:${(parseInt(g[3], 16) & 0xff00).toString(16)}::/56`;
   return g.slice(6).flatMap((x) => [parseInt(x, 16) >> 8, parseInt(x, 16) & 255]).join(".");
 }
 

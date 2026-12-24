@@ -1,10 +1,10 @@
 import {
-  EXCLUDED_PATTERNS, EXCLUDED_PATTERNS_EN, MAX_PAGES_TIERS, MIN_WORDS, ODD_ALWAYS_SOURCE, ODD_ICON_CLASS, STOCK_PHRASES, STOCK_PHRASES_EN, TAG_EMAIL, TAG_PHONE, WORDS_PER_PAGE,
+  EXCLUDED_PATTERNS, EXCLUDED_PATTERNS_EN, MAX_PAGES_TIERS, MIN_WORDS, ODD_ALWAYS_SOURCE, ODD_ICON_CLASS, STOCK_PHRASES, STOCK_PHRASES_EN, TAG_EMAIL, WORDS_PER_PAGE,
 } from "./constants.ts";
 import type { CvLang } from "./lang.ts";
 import { criterion, deductionPoints } from "./rubric.ts";
 import {
-  EMAIL_RE, MOBILE_RE, experienceYears, hasOpenEnd, lines, sectionLines, termKey, yearsOf,
+  EMAIL_RE, MOBILE_RE, experienceYears, hasOpenEnd, lines, rangeEnds, sectionLines, termKey,
 } from "./text.ts";
 
 export interface Scored {
@@ -41,10 +41,13 @@ export function hasOddCharacters(text: string): boolean {
   return ODD_ALWAYS.test(text) || lines(text).some((l) => ODD_ICON.test(l));
 }
 
+// The masked number of an identity card ("C.C.", "cédula") is not a phone.
+const PHONE_TAG_RE = /(?<!\b(?:c\.?\s?c\.?|c[eé]dula(?:\s+de\s+ciudadan[ií]a)?)[\s:.#°º]{0,3}(?:(?:n[uú]mero|nro|no|n)[\s:.#°º]{0,3})?)\[TELÉFONO\]/iu;
+
 export function atsFormat(text: string): Scored {
   const deductions: string[] = [];
   if (!text.includes(TAG_EMAIL) && !EMAIL_RE.test(text)) deductions.push("no_email");
-  if (!text.includes(TAG_PHONE) && !MOBILE_RE.test(text)) deductions.push("no_phone");
+  if (!PHONE_TAG_RE.test(text) && !MOBILE_RE.test(text)) deductions.push("no_phone");
   if (hasOddCharacters(text)) deductions.push("odd_characters");
   return { deductions, points: pointsFor("ats_format", deductions) };
 }
@@ -61,9 +64,9 @@ export function hasExcludedData(all: string[], lang: CvLang = "es"): boolean {
 export function isReverseOrder(all: string[], now: number): boolean {
   const values: number[] = [];
   for (const l of sectionLines(all, "experience").lines) {
-    const ys = yearsOf(l);
-    if (ys.length === 0) continue;
-    values.push(hasOpenEnd(l) ? Math.max(now, ...ys) : Math.max(...ys));
+    const ends = rangeEnds(l); // a year alone may be a standard, an award or a number of clients
+    if (hasOpenEnd(l)) ends.push(now);
+    if (ends.length) values.push(Math.max(...ends));
   }
   return !values.some((v, i) => values.slice(0, i).some((earlier) => v > earlier));
 }

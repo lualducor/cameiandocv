@@ -1,7 +1,7 @@
 import { ERROR_LANG, MAX_CHARS, MIN_CHARS } from "../../../lib/score/constants.ts";
 import { MAX_BODY_BYTES, readCapped } from "../../../lib/score/body.ts";
 import { detectLang } from "../../../lib/score/lang.ts";
-import { clientIp, takeSlot } from "../../../lib/score/rate-limit.ts";
+import { clientIp, takeRequest, takeSlot } from "../../../lib/score/rate-limit.ts";
 import type { RateMap, Slot } from "../../../lib/score/rate-limit.ts";
 import { prepare } from "../../../lib/score/text.ts";
 import { takeCall } from "../../../lib/interview/budget.ts";
@@ -11,6 +11,7 @@ import { InterviewError, checkTranscript, createInterview, giveFeedback } from "
 import { contextHash, interviewSecret } from "../../../lib/interview/sign.ts";
 
 const interviews: RateMap = new Map(); // its own map: a new interview never uses the visitor's score or match of the hour
+const requests: RateMap = new Map();
 type L = "es" | "en";
 
 function fail(code: ErrorCode, status: number, lang: L, headers: Record<string, string> = {}): Response {
@@ -76,6 +77,8 @@ async function answer(request: Request, ip: string, state: { slot: Slot | null; 
 }
 
 async function interview(request: Request, ip: string): Promise<Response> {
+  const all = takeRequest(requests, ip, Date.now());
+  if (!all.allowed) return fail("rate", 429, "en", { "Retry-After": String(all.retryAfter) });
   const state: { slot: Slot | null; calls: number } = { slot: null, calls: 0 };
   const res = await answer(request, ip, state);
   if (!res.ok) await state.slot?.giveBack(state.calls > 0); // the interview was not delivered: the slot comes back (a failure after model calls counts toward the failure cap)

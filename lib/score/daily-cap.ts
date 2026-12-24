@@ -14,7 +14,7 @@ import type { Item } from "./counters.ts";
 // Smaller of the two, rounded down to the cent: USD 0.48 a day.
 //
 // Counted once for all server instances, in the table of counters.ts. When the table is unset or fails, each instance counts what it could not write there
-// in its own memory, so the budget multiplies for that time; the budget action is the hard stop.
+// in its own memory, so the budget multiplies for that time; the budget action, hours late, is the last stop.
 export const DAILY_BUDGET_MICRO = 480_000;
 
 const CHARS_PER_TOKEN = 3;

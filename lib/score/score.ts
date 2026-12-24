@@ -1,6 +1,6 @@
 import { codeCriteria, maxPages } from "./code-criteria.ts";
 import type { CodeResult } from "./code-criteria.ts";
-import { MAX_QUOTES_SHOWN, MODEL_RUNS, MODEL_CRITERIA, SCORE_DEADLINE_MS } from "./constants.ts";
+import { MAX_FINDINGS_PER_CRITERION, MAX_QUOTES_SHOWN, MODEL_RUNS, MODEL_CRITERIA, SCORE_DEADLINE_MS } from "./constants.ts";
 import type { ModelCriterionId } from "./constants.ts";
 import { errorKey, knownErrors, spellingLevel, takeVotes } from "./model.ts";
 import type { CallModel, ModelAnswer, SpellingError } from "./model.ts";
@@ -166,7 +166,7 @@ function modelCriterion(id: Exclude<ModelCriterionId, "specificity">, a: ModelAn
   const fixes: string[] = [];
   if (entry.level !== top.key) {
     fixes.push(P.levelFixes[`${id}.${entry.level}`]);
-    if (id === "spelling") for (const e of (entry.errors ?? []).slice(0, MAX_QUOTES_SHOWN)) fixes.push(`«${e.quote}» → «${e.correction}»`);
+    if (id === "spelling") for (const e of (entry.errors ?? []).slice(0, MAX_FINDINGS_PER_CRITERION)) fixes.push(`«${e.quote}» → «${e.correction}»`);
     else for (const q of entry.quotes.slice(0, MAX_QUOTES_SHOWN)) fixes.push(P.quoteFixes[id](q));
   }
   return {
@@ -228,11 +228,15 @@ export async function scoreCv(text: string, deps: { callModel: CallModel; runs?:
   const lang = deps.lang ?? detectLang(prepared) ?? "es"; // the route has already refused a text with no clear language
   const deadline = Date.now() + SCORE_DEADLINE_MS;
   const c = codeCriteria(prepared, lang, deps.year);
-  const a = majority(await takeVotes(deps.runs ?? MODEL_RUNS, (wanted) => deps.callModel(prepared, lang, deadline, wanted)));
+  const votes = await takeVotes(deps.runs ?? MODEL_RUNS, (wanted) => deps.callModel(prepared, lang, deadline, wanted));
+  const a = majority(votes);
   // Words that are always wrong without their accent count whatever the votes said; a vote that already listed the same error is not counted twice.
   const have = new Set((a.spelling.errors ?? []).map((e) => e.quote.toLowerCase()));
   const errors = [...(a.spelling.errors ?? []), ...knownErrors(prepared, lang).filter((e) => !have.has(e.quote.toLowerCase()))];
-  a.spelling = { ...a.spelling, errors, level: spellingLevel(errors.length) };
+  const level = spellingLevel(errors.length);
+  // a summary of a vote that saw this level, never "no errors" above a list of errors
+  const summary = votes.find((v) => v.spelling.level === level)?.spelling.summary ?? criterionText("spelling", lang).levels.find((l) => l.key === level)!.description;
+  a.spelling = { ...a.spelling, summary, errors, level };
   const byId: Record<string, CriterionResult> = {
     keywords: modelCriterion("keywords", a, lang),
     ats_format: codeCriterion("ats_format", c, lang),

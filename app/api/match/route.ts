@@ -4,7 +4,7 @@ import { crowdedResponse, dailyResponse, errorResponse, errorText } from "../../
 import { detectLang } from "../../../lib/score/lang.ts";
 import { canAfford } from "../../../lib/score/daily-cap.ts";
 import { ScoreError } from "../../../lib/score/model.ts";
-import { clientIp, takeSlot } from "../../../lib/score/rate-limit.ts";
+import { clientIp, takeRequest, takeSlot } from "../../../lib/score/rate-limit.ts";
 import type { RateMap } from "../../../lib/score/rate-limit.ts";
 import { prepare } from "../../../lib/score/text.ts";
 import { ERROR_FORMAT, MATCH_DELIMITER } from "../../../lib/match/constants.ts";
@@ -14,6 +14,9 @@ import { extractRequirements, findInCv, matchWorstCase } from "../../../lib/matc
 const ERROR_RATE = { es: "Solo puedes hacer tres matches por hora. Vuelve en una hora.", en: "You can run up to three matches per hour. Come back in an hour." };
 const MATCHES_PER_HOUR = 3; // delivered matches per visitor per hour; the visitor texts say three
 const matches: RateMap = new Map(); // its own map: a match never uses the visitor's score of the hour, and the other way round
+const requests: RateMap = new Map();
+const tooMany = (retryAfter: number, lang: "es" | "en") =>
+  Response.json({ error: ERROR_RATE[lang], retryAfter }, { status: 429, headers: { "Retry-After": String(retryAfter), "Content-Language": lang } });
 
 const bodyLang = (cv: string): "es" | "en" => detectLang(prepare(cv.slice(0, 5000))) ?? "en";
 
@@ -49,10 +52,12 @@ async function answer(request: Request, state: { paid: boolean }): Promise<Respo
 }
 
 async function match(request: Request, ip: string): Promise<Response> {
+  const all = takeRequest(requests, ip, Date.now());
+  if (!all.allowed) return tooMany(all.retryAfter, "en"); // the body is not read, so its language is not known
   const rate = await takeSlot("match", matches, ip, Date.now(), MATCHES_PER_HOUR); // takes the slot first, so parallel requests cannot all pass
   if (!rate.allowed) {
     const lang = bodyLang((await readCapped(request))?.split(MATCH_DELIMITER)[0] ?? ""); // the language of the CV, when the body says it
-    return Response.json({ error: ERROR_RATE[lang], retryAfter: rate.retryAfter }, { status: 429, headers: { "Retry-After": String(rate.retryAfter), "Content-Language": lang } });
+    return tooMany(rate.retryAfter, lang);
   }
   const state = { paid: false };
   const res = await answer(request, state);

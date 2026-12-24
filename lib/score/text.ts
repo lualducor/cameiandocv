@@ -48,7 +48,7 @@ export function clean(text: string): string {
     .replace(/[\u00AD\u061C\u200E\u200F​-‍⁠﻿‪-‮⁦-⁩]/g, "")
     .replace(/^( *)>{2,}(?= )/gm, "$1-"); // a ">>" bullet stays a bullet, counted in the length like any other
   // before the masking, so that no later step has a mark to break; before the tags, which would open "<<x>>" up into "<>"
-  return breakMarks(breakMarks(plain).replace(/<!--[\s\S]*?-->|<\/?[a-zA-Z][^<>]*>/g, ""))
+  return breakMarks(breakMarks(plain).replace(/<!--(?:(?!<!--)[\s\S])*?-->|<\/?[a-zA-Z][^<>]*>/g, ""))
     .replace(/\n(?:[ \t]*\n){3,}/g, "\n\n\n")
     .replace(/\[([\p{Lu}_]+)\]/gu, "($1)");
 }
@@ -111,7 +111,7 @@ export function termKey(text: string, keepStop = false): string[] {
     .replace(/\p{M}/gu, "")
     .replace(/[^\p{L}\p{N}+#.]/gu, " ")
     .split(" ")
-    .map((t) => t.replace(/\.+$/, ""))
+    .map((t) => t.replace(/(?<!\.)\.+$/, ""))
     .filter((t) => t && (keepStop || !STOP.has(t)))
     .map((t) => (t.length > 4 ? t.replace(/es$|s$/, "") : t));
 }
@@ -146,6 +146,19 @@ export function sectionLines(all: string[], section: SectionId): { found: boolea
   return { found, lines: out };
 }
 
+/** The experience up to a heading of `ends`. Any other heading stays in: "Proyectos:" or "Habilidades:" may be a line inside a job, with older jobs below it. */
+export function workLines(all: string[], ends: readonly SectionId[] = ["education"]): string[] {
+  let on = false;
+  return all.filter((line) => {
+    const h = headingOf(line);
+    if (h === "experience") on = true;
+    else if (h && ends.includes(h)) on = false;
+    return on;
+  });
+}
+
+export const isDated = (line: string): boolean => rangeEnds(line).length > 0 || hasOpenEnd(line);
+
 export function yearsOf(line: string): number[] {
   return [...line.matchAll(new RegExp(YEAR_SOURCE, "g"))].map((m) => Number(m[1]));
 }
@@ -155,12 +168,27 @@ export function hasOpenEnd(line: string): boolean {
   return new RegExp(OPEN_END_SOURCE).test(folded);
 }
 
+/** The end years of the ranges in a line: "2019 - 2021", "ene. de 2019 a mar. de 2021", "03/2019 - 05/2021". */
+export function rangeEnds(line: string): number[] {
+  const years = [...line.matchAll(new RegExp(YEAR_SOURCE, "g"))];
+  return years.slice(1).filter((y, i) => {
+    const between = line.slice(years[i].index + 4, y.index);
+    return between.length <= 40 && /^(?:[-/.]\d{1,2})*\s*(?:[-–—−/]|(?:a|al|hasta|to|until|through)\s)[^,;:()]*$/i.test(between);
+  }).map((y) => Number(y[1]));
+}
+
+const ASIDE: ReadonlySet<SectionId> = new Set(["summary", "skills", "languages", "references"]);
 /** Years of experience; an open end ("present", "actualidad") counts as `now`, the current year. */
 export function experienceYears(all: string[], now: number): number | null {
-  const exp = sectionLines(all, "experience");
-  if (!exp.found) return null;
-  const ys = exp.lines.flatMap(yearsOf);
+  const work = workLines(all);
+  let aside = false; // under a heading of skills and the like, "Office 2010" is not a job: only a range goes back to the jobs
+  const ys = work.flatMap((line) => {
+    const h = headingOf(line);
+    if (h) aside = h !== "experience" && (aside || ASIDE.has(h));
+    if (isDated(line)) aside = false;
+    return aside ? [] : yearsOf(line);
+  }).filter((y) => y <= now); // "2050 clientes" is not a date
   if (ys.length === 0) return null;
-  const end = exp.lines.some(hasOpenEnd) ? Math.max(now, ...ys) : Math.max(...ys);
+  const end = work.some(hasOpenEnd) ? Math.max(now, ...ys) : Math.max(...ys);
   return end - Math.min(...ys);
 }

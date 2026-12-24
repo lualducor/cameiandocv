@@ -135,10 +135,10 @@ test("English sections: English headings count, and English personal data is fla
   assert.equal(headingOf("Education"), "education");
   assert.equal(headingOf("Technical Skills:"), "skills");
   assert.equal(headingOf("Experiencia laboral"), "experience");
-  for (const l of ["Marital status: single", "Age: 34", "Date of birth: 3 May 1990", "DOB: 03/05/1990", "Born in Leeds", "Lives at 221 Baker Street", "Flat: Apt 4B", "32 years old"]) {
+  for (const l of ["Marital status: single", "Age: 34", "Date of birth: 3 May 1990", "DOB: 03/05/1990", "Born in Leeds", "Lives at 221 Baker Street", "Flat: Apt 4B", "32 years old", "221B Baker Street, London", "14 Elm Street Apt 3", "Emily Carter | 14 Elm Street | Boston", "Address: 14 High Street", "14 Elm Road, Suite 200"]) {
     assert.ok(hasExcludedData([l], "en"), l);
   }
-  for (const l of ["Managed 12 engineers", "Single-page application", "Built a single source of truth", "Led a team of 40 across three regions"]) assert.ok(!hasExcludedData([l], "en"), l);
+  for (const l of ["Managed 12 engineers", "Single-page application", "Built a single source of truth", "Led a team of 40 across three regions", "Managed 5 high street stores", "Opened 3 branches on Oak Street", "Adobe Creative Suite 6", "- Ran 12 street campaigns", "AutoCAD, 3D modelling of road networks", "3D design for road works", "Skills: 3D rendering, 2D plans of street lighting"]) assert.ok(!hasExcludedData([l], "en"), l);
   assert.ok(!hasExcludedData(["Estado civil: soltero"], "en"));
   assert.ok(hasExcludedData(["Estado civil: soltero"], "es"));
 });

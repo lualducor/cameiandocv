@@ -1,4 +1,4 @@
-import { MATCH_RUNS, MAX_QUOTE_CHARS, MAX_REQUIREMENT_CHARS, MAX_REQUIREMENTS } from "./constants.ts";
+import { MATCH_RUNS, MAX_REQUIREMENT_CHARS, MAX_REQUIREMENTS } from "./constants.ts";
 import type { ExtractFn, FindFn, Found, Requirement } from "./match.ts";
 import { callCost, converse, unusable, withRetries } from "../score/model.ts";
 import { MAX_TOKENS, MODEL_RETRIES } from "../score/constants.ts";
@@ -71,12 +71,12 @@ export const FIND_SCHEMA = {
   },
 };
 
-/** Throws a 502 ScoreError (retried) when the answer does not have the shape; text that is too long is also unusable. */
+/** Throws a 502 ScoreError (retried) when the answer does not have the shape; a requirement text that is too long is also unusable. Quotes have no limit: `locate` checks them. */
 export function validateRequirements(raw: unknown): Requirement[] {
   if (!isObj(raw) || !onlyKeys(raw, ["requirements"]) || !Array.isArray(raw.requirements) || raw.requirements.length > 4 * MAX_REQUIREMENTS) throw unusable();
   return raw.requirements.map((r) => {
     if (!isObj(r) || !onlyKeys(r, ["text", "quote", "kind"]) || typeof r.text !== "string" || typeof r.quote !== "string" || (r.kind !== "required" && r.kind !== "nice")
-      || !r.text.trim() || r.text.length > MAX_REQUIREMENT_CHARS || r.quote.length > MAX_QUOTE_CHARS) throw unusable();
+      || !r.text.trim() || r.text.length > MAX_REQUIREMENT_CHARS) throw unusable();
     return { text: r.text.trim(), quote: r.quote, kind: r.kind };
   });
 }
@@ -86,7 +86,7 @@ export function validateFound(raw: unknown, count: number): Found[] {
   const seen = new Set<number>();
   return raw.matches.map((m) => {
     if (!isObj(m) || !onlyKeys(m, ["id", "cv_line"]) || !Number.isInteger(m.id) || (m.id as number) < 0 || (m.id as number) >= count || seen.has(m.id as number)
-      || (m.cv_line !== null && typeof m.cv_line !== "string") || (typeof m.cv_line === "string" && m.cv_line.length > MAX_QUOTE_CHARS)) throw unusable();
+      || (m.cv_line !== null && typeof m.cv_line !== "string")) throw unusable();
     seen.add(m.id as number);
     return { id: m.id as number, line: m.cv_line as string | null };
   });

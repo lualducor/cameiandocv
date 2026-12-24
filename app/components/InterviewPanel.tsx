@@ -21,7 +21,10 @@ type Phase = "form" | "starting" | "asking" | "reading" | "done" | "nofeedback";
 
 function toProblem(e: unknown, t: Dict, ui: Lang, exp = 0): Problem {
   if (!(e instanceof ScoreError)) return { kind: "unavailable" };
-  if (e.kind === "rate") return { kind: "rate", minutes: e.retryAfter === null ? null : Math.max(1, Math.ceil(e.retryAfter / 60)) };
+  if (e.kind === "rate") {
+    const minutes = e.retryAfter === null ? null : Math.max(1, Math.ceil(e.retryAfter / 60));
+    return { kind: "rate", minutes, again: exp - Date.now() > (minutes ?? 60) * 60_000 };
+  }
   if (e.kind === "server") return { kind: "server", msg: e.message, lang: e.lang };
   if (e.kind === "language") return { kind: "server", msg: t.match.langError, lang: ui };
   if (e.kind === "feedbackDaily") return { kind: e.kind, again: exp - Date.now() > HOLD_MS };
@@ -177,8 +180,8 @@ export default function InterviewPanel({ cv, t, ui, onAnnounce, pick }: { cv: st
     }
   }
 
-  // these two sent nothing to the model, so the same answers can go again
-  const again = phase === "nofeedback" && (problem?.kind === "feedbackDaily" || problem?.kind === "crowded");
+  // "server" is the route's own refusal of these answers (used, expired, feedback_unavailable): the same ones would be refused again
+  const retry = phase !== "nofeedback" ? () => setProblem(null) : problem?.kind === "server" ? undefined : () => { feedback(answers); };
   const busy = phase === "starting" || phase === "reading";
   const asking = phase === "asking" && iv ? iv.questions[answers.length] : null;
   const transcript = phase === "form" || phase === "starting" ? [] : qs.slice(0, phase === "asking" ? answers.length : TOTAL);
@@ -222,7 +225,7 @@ export default function InterviewPanel({ cv, t, ui, onAnnounce, pick }: { cv: st
           </div>
         </form>
       )}
-      {problem && <ProblemCard what="interview" heading="h2" p={problem} example={phase === "nofeedback" ? i.exampleLoses : undefined} t={t} onSample={showExample} onRetry={() => (again ? feedback(answers) : setProblem(null))} onFile={() => {}} />}
+      {problem && <ProblemCard what="interview" heading="h2" p={problem} example={phase === "nofeedback" ? i.exampleLoses : undefined} t={t} onSample={showExample} onRetry={retry} onFile={() => {}} />}
       {phase === "nofeedback" && <div className="actions sm"><button type="button" className="btn btn-secondary" onClick={reset}>{i.restart}</button></div>}
       {phase === "done" && <Feedback items={shownItems} qs={qs} answers={given} t={ti} lang={live} headingRef={heading} />}
       {phase === "done" && stored && <span className="small">{i.stored}</span>}

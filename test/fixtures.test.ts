@@ -102,7 +102,7 @@ test("a fully strong CV with top levels scores 100", async () => {
   assert.equal(r.total, 100);
 });
 
-test("fix wording: spelling errors show «quote» → «correction»; keywords and specificity quotes get their own concrete fix; at most 3 quotes", async () => {
+test("fix wording: spelling errors show «quote» → «correction»; keywords and specificity quotes get their own concrete fix, at most 3 quotes", async () => {
   const text = read("cv-5.txt");
   const quotes = text.split("\n").filter((l) => l.length > 20).slice(0, 5);
   const a = answer({ keywords: "medio", spelling: "varios", specificity: "mixto" });
@@ -110,7 +110,7 @@ test("fix wording: spelling errors show «quote» → «correction»; keywords a
   a.spelling.errors = quotes.map((q) => ({ quote: q, correction: `${q}!` }));
   const r = await scoreCv(text, { callModel: async () => a });
   const fixes = (id: string) => r.criteria.find((c) => c.id === id)!.fixes;
-  assert.deepEqual(fixes("spelling").slice(1), quotes.slice(0, 3).map((q) => `«${q}» → «${q}!»`));
+  assert.deepEqual(fixes("spelling").slice(1), quotes.map((q) => `«${q}» → «${q}!»`));
   assert.deepEqual(fixes("keywords").slice(1), quotes.slice(0, 3).map((q) => `Pon este término dentro de una frase que lo sustente: «${q}».`));
   assert.deepEqual(fixes("specificity").slice(-3), quotes.slice(0, 3).map((q) => `Di dónde, con qué o cuánto en: «${q}».`));
 });

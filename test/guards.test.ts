@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { DELETE, GET, POST } from "../app/api/score/route.ts";
+import { POST as interviewRoute } from "../app/api/interview/route.ts";
+import { POST as matchRoute } from "../app/api/match/route.ts";
 import { readFileSync } from "node:fs";
 import { toolReply, withBedrock } from "./helpers.ts";
 import { FAILED_MAX, RATE_MAX_KEYS, RATE_WINDOW_MS, clientIp, hit, rateLimit, release } from "../lib/score/rate-limit.ts";
@@ -44,20 +46,22 @@ test("visitor IP: a forged first x-forwarded-for entry does not change the bucke
 test("visitor IP: cloudfront-viewer-address wins, IPv4 and IPv6 forms", () => {
   const h = (v: string) => new Headers({ "cloudfront-viewer-address": v, "x-forwarded-for": "9.9.9.9, 8.8.8.8", "x-real-ip": "7.7.7.7" });
   assert.equal(clientIp(h("1.2.3.4:5678")), "1.2.3.4");
-  assert.equal(clientIp(h("[2001:db8::1]:5678")), "2001:db8:0:0::/64");
+  assert.equal(clientIp(h("[2001:db8::1]:5678")), "2001:db8:0:0::/56");
 });
 
-test("visitor IP: IPv6 is its /64 in every form; IPv4 inside IPv6 is the IPv4 address", () => {
+test("visitor IP: IPv6 is its /56 in every form; IPv4 inside IPv6 is the IPv4 address", () => {
   const viewer = (v: string) => clientIp(new Headers({ "cloudfront-viewer-address": v }));
   const xff = (v: string) => clientIp(new Headers({ "x-forwarded-for": v }));
-  const net = "2001:db8:1:2::/64";
-  for (const v of ["2001:db8:1:2::1", "2001:0DB8:0001:0002:ffff:ffff:ffff:ffff", "2001:db8:1:2:3:4:5:6"]) {
+  const net = "2001:db8:1:1200::/56";
+  for (const v of ["2001:db8:1:1200::1", "2001:0DB8:0001:12ff:ffff:ffff:ffff:ffff", "2001:db8:1:1234:3:4:5:6"]) {
     assert.equal(xff(v), net, v);
     assert.equal(viewer(`${v}:46532`), net, v);
     assert.equal(viewer(`[${v}]:46532`), net, v);
   }
-  assert.notEqual(xff("2001:db8:1:3::1"), net);
-  assert.equal(viewer("2001:db8::5:6:7:8:46532"), "2001:db8:0:0::/64"); // the port does not shift the groups
+  assert.notEqual(xff("2001:db8:1:1300::1"), net);
+  assert.notEqual(xff("2001:db8:1:11ff::1"), net);
+  assert.equal(xff("2001:db8:1:ff::1"), "2001:db8:1:0::/56"); // a fourth group of two digits is all low byte
+  assert.equal(viewer("2001:db8::5:6:7:8:46532"), "2001:db8:0:0::/56"); // the port does not shift the groups
   for (const v of ["::ffff:1.2.3.4", "::FFFF:0102:0304", "0:0:0:0:0:ffff:1.2.3.4", "0000:0000:0000:0000:0000:ffff:0102:0304"]) {
     assert.equal(xff(v), "1.2.3.4", v);
     assert.equal(viewer(v), "1.2.3.4", v);
@@ -260,3 +264,18 @@ test("hit and release: a released slot is free again; paid releases count toward
   assert.equal(hit(m, "a", RATE_WINDOW_MS).allowed, true);
   release(m, "never-seen", true); // no entry: nothing happens
 });
+
+for (const [name, route] of [["score", POST], ["match", matchRoute], ["interview", interviewRoute]] as const) {
+  test(`${name}: refused requests are bounded per visitor; past the bound the body is not read`, async () => {
+    const send = async (ip: string) => {
+      const req = new Request(`http://x/api/${name}`, { method: "POST", body: "{}", headers: { "x-forwarded-for": ip, "content-type": name === "interview" ? "application/json" : "text/plain" } });
+      return { req, res: await route(req) };
+    };
+    for (let i = 0; i < 60; i++) assert.equal((await send("bound")).res.status, 400, `request ${i + 1}`);
+    const { req, res } = await send("bound");
+    assert.equal(res.status, 429);
+    assert.ok(Number(res.headers.get("Retry-After")) > 0);
+    assert.equal(req.bodyUsed, false);
+    assert.equal((await send("bound-other")).res.status, 400); // another visitor is not affected
+  });
+}

@@ -1,7 +1,7 @@
 import { SCORE_DEADLINE_MS } from "../score/constants.ts";
 import { ranBefore, takeVotes } from "../score/model.ts";
 import type { CvLang } from "../score/lang.ts";
-import { carriesContact } from "../score/text.ts";
+import { carriesContact, termKey } from "../score/text.ts";
 import {
   MATCH_RUNS, MAX_REQUIREMENTS, MIN_QUOTE_CHARS, WEIGHT,
 } from "./constants.ts";
@@ -48,15 +48,15 @@ export function locate(hay: string, needle: string): string | null {
   return i < 0 ? null : hay.slice(h.at[i], h.at[i + n.length - 1] + 1);
 }
 
-/** Code decides: a requirement whose quote is not in the (masked) posting is dropped, once per quote, at most MAX_REQUIREMENTS. */
+/** Code decides: a requirement whose quote is not in the (masked) posting is dropped, once per quote and text, at most MAX_REQUIREMENTS. */
 export function verifyRequirements(raw: Requirement[], posting: string): Requirement[] {
   const seen = new Set<string>();
   const out: Requirement[] = [];
   for (const r of raw) {
     const real = locate(posting, r.quote);
-    const key = real?.toLowerCase().replace(/\s+/g, " ");
-    if (!real || seen.has(key!) || carriesContact(r.text)) continue; // `text` is shown, and a posting may carry instructions
-    seen.add(key!);
+    const key = `${real?.toLowerCase().replace(/\s+/g, " ")}|${termKey(r.text).join(" ")}`; // one line may hold several requirements
+    if (!real || seen.has(key) || carriesContact(r.text)) continue; // `text` is shown, and a posting may carry instructions
+    seen.add(key);
     out.push(r);
     if (out.length === MAX_REQUIREMENTS) break;
   }

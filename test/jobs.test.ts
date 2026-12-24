@@ -93,9 +93,27 @@ test("query: the roles of the fixtures and samples; cv-1 and en-1 name none", ()
   assert.ok(q.skills.includes("control de inventario"));
 });
 
+test("query: a sub-heading inside a job does not hide the older roles, and a certificate after the jobs is not a role", () => {
+  for (const h of ["Proyectos:", "Projects:", "Logros:"]) {
+    const cv = `Persona\n\nExperiencia\nJefa de datos, 2023 - 2025\n${h}\nPortal de pagos\nAnalista\n2014 - 2022\nCertificaciones\nAWS Practitioner, 2024`;
+    assert.deepEqual(cvQuery(cv).roleGroups, [["Jefa de datos"], ["Analista"]], h);
+  }
+});
+
+test("query: a dated course is not a role; the jobs end at the skills, courses, summary, languages, references and education", () => {
+  const roles = (after: string) => cvQuery(`Persona\n\nFormación\nEnfermería, 2008 - 2012\n\nExperiencia\nEnfermera jefe, 2019 - Actualidad\nEnfermera, 2013 - 2019\n${after}`).roleGroups;
+  const jobs = [["Enfermera jefe"], ["Enfermera"]];
+  assert.deepEqual(roles("Habilidades\nTriage\nCursos\nDiplomado en auditoría en salud, 2020 - 2021\nCurso de ventas, 2016 - 2017\nCurso de sistemas, desde 2024"), jobs);
+  for (const h of ["Habilidades", "Skills", "Cursos", "Certificaciones", "Certifications", "Idiomas", "Languages", "Referencias", "References", "Perfil", "Summary", "Educación"]) {
+    assert.deepEqual(roles(`${h}\nInglés B2, 2020 - 2021`), jobs, h);
+    assert.deepEqual(roles(`${h}\nTriage\nProyectos\nDiplomado, 2020 - 2021`), jobs, h);
+  }
+});
+
 test("query: a date before the role on the same line does not take the bullet above", () => {
   const cv = "Persona\n\nExperiencia laboral\nApoyo al auxiliar de bodega\n2019 - 2022 | Analista de datos\n";
   assert.deepEqual(cvQuery(cv).roleGroups, [["Analista de datos"]]);
+  for (const end of ["Actualmente", "la actualidad", "hasta la fecha", "a la fecha", "Presente"]) assert.deepEqual(cvQuery(`Persona\n\nExperiencia\nAnalista, 2019 - ${end}`).roleGroups, [["Analista"]], end);
 });
 
 test("query: only a place line that names a foreign country or US state is abroad", () => {

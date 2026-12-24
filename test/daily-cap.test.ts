@@ -192,8 +192,10 @@ test("routes: score and match answer 503 daily_limit in the CV language; the int
 });
 
 test("503 card text, EN and ES, comes from the site dictionary", () => {
-  assert.match(DICT.en.states.daily.body, /Come back tomorrow/);
-  assert.match(DICT.es.states.daily.body, /Vuelve mañana/);
+  assert.match(DICT.en.states.daily.body("Monday", "7:00 PM"), /Come back after 7:00 PM on Monday \(your time\)/);
+  assert.match(DICT.es.states.daily.body("lunes", "7:00 p. m."), /Vuelve a partir del lunes a las 7:00 p\. m\. \(tu hora\)/);
+  assert.match(DICT.es.states.daily.body("martes", "1:00 a. m."), /del martes a la 1:00 a\. m\./);
+  assert.match(DICT.es.states.daily.body("martes", "12:00 a. m."), /del martes a las 12:00 a\. m\./);
 });
 
 test("429 card text: minutes left, and the card text points to the example", () => {

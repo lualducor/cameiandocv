@@ -8,7 +8,7 @@ import { reasonOf } from "./errors.ts";
 import type { ModelCriterionId } from "./constants.ts";
 import type { CvLang } from "./lang.ts";
 import { criterionText } from "./rubric.ts";
-import { breakMarks } from "./text.ts";
+import { breakMarks, carriesContact } from "./text.ts";
 import type { Charge } from "./daily-cap.ts";
 import { actualCost, chargeDaily, embedCost, refundDaily, undoCharge, resetDaily, worstCost, worstEmbedCost } from "./daily-cap.ts";
 
@@ -167,7 +167,8 @@ export function core(e: SpellingError, text: string): SpellingError {
   let j = 0;
   while (j < a.length - i && j < b.length - i && a[a.length - 1 - j] === b[b.length - 1 - j]) j++;
   const quote = a.slice(i, a.length - j).join(" "), correction = b.slice(i, b.length - j).join(" ");
-  return quote && quote !== correction && text.includes(quote) ? { quote, correction } : e;
+  const bare = (s: string) => s.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, ""); // "gestion." is the mistake "gestion", unless the punctuation is the mistake
+  return [{ quote: bare(quote), correction: bare(correction) }, { quote, correction }].find((x) => x.quote && x.quote !== x.correction && text.includes(x.quote)) ?? e;
 }
 
 /** The quote is a word valid with and without its accent (sé, qué, más...): the model's "error" there is a false alarm. See DIACRITIC_WORDS. */
@@ -187,10 +188,10 @@ export function knownErrors(text: string, lang: CvLang = "es"): SpellingError[] 
 /** Identity of a spelling error across votes: the differing words, case aside. */
 export const errorKey = (e: SpellingError): string => `${e.quote.toLowerCase()}>${e.correction.toLowerCase()}`;
 
-/** Checks the model's list of spelling errors and keeps those whose quote is in the text and whose correction differs, once each, in text order. Throws a 502 ScoreError when the list is malformed. */
+/** Checks the model's list of spelling errors and keeps those whose quote is in the text and whose correction differs, once each, in text order, at most MAX_FINDINGS_PER_CRITERION. Throws a 502 ScoreError when the list is malformed. */
 export function verifiedErrors(list: unknown, text: string, lang: CvLang = "es"): SpellingError[] {
   const short = (v: unknown): v is string => typeof v === "string" && v.length <= MAX_SPELLING_STRING_CHARS;
-  if (!Array.isArray(list) || list.length > MAX_FINDINGS_PER_CRITERION
+  if (!Array.isArray(list)
     || !list.every((e) => isObj(e) && onlyKeys(e, ["quote", "correction"]) && short(e.quote) && short(e.correction) && tagsOk(e.quote, text) && tagsOk(e.correction, text))) {
     throw unusable();
   }
@@ -198,8 +199,10 @@ export function verifiedErrors(list: unknown, text: string, lang: CvLang = "es")
   return (list as SpellingError[])
     .filter((e) => e.quote.trim() && e.correction.toLowerCase() !== e.quote.toLowerCase() && text.includes(e.quote))
     .map((e) => core(e, text))
+    .filter((e) => !carriesContact(e.correction) || carriesContact(e.quote)) // shown, and a CV may carry instructions
     .filter((e) => e.quote.trim() && (lang === "en" || !diacriticPair(e)) && !seen.has(errorKey(e)) && !!seen.add(errorKey(e)))
-    .sort((a, b) => text.indexOf(a.quote) - text.indexOf(b.quote));
+    .sort((a, b) => text.indexOf(a.quote) - text.indexOf(b.quote))
+    .slice(0, MAX_FINDINGS_PER_CRITERION);
 }
 
 /** Validates the parsed model JSON against `text` (the prepared CV). Throws a 502 ScoreError when unusable. */
@@ -208,7 +211,7 @@ export function validateEvaluate(raw: unknown, text: string, lang: CvLang = "es"
   const summaryOf = (s: string, fallback: string) => {
     if (!tagsOk(s, text)) throw unusable();
     const digitsOk = (s.match(/\d+/g) ?? []).every((d) => text.includes(d));
-    return s.trim() && s.length <= MAX_SUMMARY_CHARS && digitsOk ? s : fallback;
+    return s.trim() && s.length <= MAX_SUMMARY_CHARS && digitsOk && !carriesContact(s) ? s : fallback;
   };
   const out: Partial<ModelAnswer> = {};
   for (const item of raw.criteria) {

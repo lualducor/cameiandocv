@@ -2,13 +2,13 @@ import type { ConverseCommandInput } from "@aws-sdk/client-bedrock-runtime";
 // One test per value chosen for this entry.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { hasExcludedData, hasOddCharacters, isReverseOrder, length, maxPages, sections, stockFindings, wordCount } from "../lib/score/code-criteria.ts";
+import { atsFormat, hasExcludedData, hasOddCharacters, isReverseOrder, length, maxPages, sections, stockFindings, wordCount } from "../lib/score/code-criteria.ts";
 import * as K from "../lib/score/constants.ts";
 import { EVALUATE_SCHEMA, callModel } from "../lib/score/model.ts";
 import { toolReply, withBedrock } from "./helpers.ts";
 import { POST } from "../app/api/score/route.ts";
 import { pickLevel } from "../lib/score/score.ts";
-import { experienceYears, headingOf, hasOpenEnd, lines, termKey, yearsOf } from "../lib/score/text.ts";
+import { experienceYears, headingOf, hasOpenEnd, lines, prepare, termKey, yearsOf } from "../lib/score/text.ts";
 
 test("STOP_WORDS content", () => {
   assert.deepEqual([...K.STOP_WORDS], ("el la los las un una unos unas de del al a en y e o u que con por para su sus lo " +
@@ -36,6 +36,8 @@ test("year range 1950..2099 and open ends", () => {
   for (const w of ["actual", "actualidad", "Presente", "a la fecha", "HOY", "current", "present", "now"]) assert.ok(hasOpenEnd(`2020 - ${w}`), w);
   assert.ok(!hasOpenEnd("actualmente"));
   for (const t of ["2019 - currently", "2019 to date", "2019 a la fecha", "Jan 2019 – Present", "2019 hasta hoy", "2019 until today", "2019 al presente", "2019 — actualidad"]) assert.ok(hasOpenEnd(t), t);
+  for (const t of ["2012 a la actualidad", "2012 hasta la actualidad", "2012 - la actualidad", "2012 - hasta la fecha", "Ene 2012 hasta la fecha", "2012 - Actualmente", "2012 hasta el presente", "Desde 2012", "Analista, Empresa X, desde enero de 2012", "Analista (desde 2012)", "Analyst | Since 2012"]) assert.ok(hasOpenEnd(t), t);
+  for (const t of ["Desde 2012 hasta 2015", "desde 2012 a 2015", "Aumenté las ventas un 20% desde 2019", "Desde 2019 lideré el área", "2019 la actualidad del sector", "2019 a la fechadora"]) assert.ok(!hasOpenEnd(t), t);
   for (const t of ["I now lead a team", "Present results to the board", "Maintained current systems", "Diseñé el sistema que hoy usan cinco equipos", "Mejoré el modelo actual", "Currently working at X", "2016 - 2021 current systems", "2019 present results"]) assert.ok(!hasOpenEnd(t), t);
 });
 
@@ -54,6 +56,24 @@ test("experienceYears: null without section or year; an open end counts as the c
   assert.equal(experienceYears(lines("Experience\n2019 to date"), 2026), 7);
 });
 
+test("experienceYears: 'a la actualidad' is an open end; a number after the current year is not a date", () => {
+  for (const d of ["2012 a la actualidad", "2012 hasta la fecha", "2012 - Actualmente", "Desde 2012"]) assert.equal(experienceYears(lines(`Experiencia\nAnalista\n${d}`), 2026), 14, d);
+  assert.equal(experienceYears(lines("Experiencia\nCajera, 2022 - 2024\nAtendí 2050 clientes"), 2026), 2);
+  assert.equal(experienceYears(lines("Experiencia\nCajera, 2012\nVendedora, 2018"), 2026), 6); // single years still count
+});
+
+test("experienceYears: a sub-heading inside a job does not hide the older jobs", () => {
+  const years = (t: string) => experienceYears(lines(`Experiencia\nJefa\n2023 - Actualidad\n${t}`), 2026);
+  for (const h of ["Proyectos:", "Certificaciones", "Cursos:", "Premios:", "Logros:", "Reconocimientos", "Publicaciones", "Referencias laborales", "Habilidades:", "Competencias:", "Resumen:", "Idiomas:",
+    "Projects:", "Certifications", "Achievements:", "Awards", "Technical Skills:", "Summary:", "Languages", "References:"]) {
+    assert.equal(years(`${h}\nPortal de pagos\nAnalista\n2014 - 2022`), 12, h);
+  }
+  assert.equal(years("Proyectos:\nPortal de pagos\nCajera, 2014"), 12); // a job with a single year
+  assert.equal(years("Habilidades\nOffice 2010, Windows 2000\nCertificaciones\nSENA, 2015"), 3); // the years of a skill are not jobs
+  assert.equal(years("Proyectos\nPortal\nFormación\nUniversidad, 2008 - 2012"), 3);
+  assert.ok(isReverseOrder(lines("Experiencia\nJefa, 2018 - 2022\nCertificaciones\nAWS, 2023 - 2026"), 2026));
+});
+
 test("odd-character ranges", () => {
   assert.ok(hasOddCharacters("a � b"));
   assert.ok(hasOddCharacters("a  b"));
@@ -62,16 +82,45 @@ test("odd-character ranges", () => {
   assert.ok(hasOddCharacters("x \u{1F4E7} y"));
   assert.ok(hasOddCharacters("■ item"));
   assert.ok(!hasOddCharacters("Python★ y SQL"));
+  for (const bullet of "●○▪◦") assert.ok(!hasOddCharacters(`${bullet} item`), bullet); // the bullets of Google Docs and Word
   assert.ok(!hasOddCharacters("• uno\n- dos\n* tres\n· cuatro"));
 });
 
 test("not_reverse_order rule", () => {
   const order = (t: string) => isReverseOrder(lines(`Experiencia\n${t}`), 2026);
   assert.ok(order("Cargo A 2020 - actual\nCargo B 2015 - 2020\nCargo C 2012"));
-  assert.ok(!order("Cargo A 2012\nCargo B 2015 - 2020"));
+  assert.ok(!order("Cargo A 2010 - 2012\nCargo B 2015 - 2020"));
   assert.ok(order("Cargo A 2015 - 2020"));
   assert.ok(order("Cargo A 2020\nsin año\nCargo B 2020"));
   assert.ok(!order("Cargo A 2010 - 2012\nCargo B 2012 - actual\nFormación\n2022"));
+  for (const d of ["enero 2010 a marzo 2012|abril 2012 a mayo 2015", "01/2010 - 03/2012|04/2012 - 05/2015", "Jan 2010 to Mar 2012|Apr 2012 – Present", "2010/2012|2012/2015", "enero de 2010 hasta diciembre de 2012|2013 a la actualidad"]) {
+    const [older, newer] = d.split("|");
+    assert.ok(!order(`Cargo A\n${older}\nCargo B\n${newer}`), d);
+    assert.ok(order(`Cargo B\n${newer}\nCargo A\n${older}`), d);
+  }
+});
+
+test("not_reverse_order: only the dates of a job count, not every year in the experience", () => {
+  const order = (t: string) => isReverseOrder(lines(`Experiencia\nCargo A, 2020 - 2023\n${t}`), 2026);
+  assert.ok(order("Cargo B, 2015 - 2020\n- Auditorías ISO 9001:2025"));
+  assert.ok(order("- Abrí una tienda en 2018\n- Abrí otra en 2019\n- Premio en 2024"));
+  assert.ok(order("Atendí 2050 clientes"));
+  assert.ok(order("Cargo B, 2015 - 2018, norma ISO 14001:2025"));
+  assert.ok(isReverseOrder(lines("Experiencia\nCargo A\nInicio: enero de 2020\nFin: marzo de 2023"), 2026));
+  for (const h of ["Certificaciones", "Cursos", "Proyectos", "Referencias laborales", "Voluntariado", "Projects", "Volunteer Experience", "Awards"]) {
+    assert.ok(order(`Cargo B, 2015 - 2020\n${h}\nAWS Practitioner, 2024 - 2026`), h);
+  }
+});
+
+test("no_phone: the number of an identity card is masked but is not a phone", () => {
+  const phone = (t: string) => !atsFormat(prepare(`ana@example.com\n${t}`)).deductions.includes("no_phone");
+  for (const t of ["C.C. 1020345678", "CC: 1020345678", "Cédula 1020345678", "Cédula de ciudadanía No. 1020345678", "cedula de ciudadania\n1020345678"]) {
+    assert.ok(prepare(t).includes(K.TAG_PHONE), t); // still masked
+    assert.ok(!phone(t), t);
+    assert.ok(phone(`${t}\nCel: 300 000 0001`), t);
+    assert.ok(phone(`300 000 0001\n${t}`), t);
+  }
+  assert.ok(phone("1020345678"));
 });
 
 test("excluded_data patterns are found, and deduct once however many lines match", () => {

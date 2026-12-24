@@ -39,7 +39,7 @@ export const ALWAYS_ACCENTED: Readonly<Record<string, string>> = {
   analisis: "análisis", mercancia: "mercancía", tambien: "también", ademas: "además", telefono: "teléfono", pagina: "página", aqui: "aquí", tecnico: "técnico",
   gestion: "gestión", informacion: "información", administracion: "administración", atencion: "atención", relacion: "relación", comunicacion: "comunicación",
   organizacion: "organización", produccion: "producción", operacion: "operación", educacion: "educación", facturacion: "facturación", capacitacion: "capacitación",
-  direccion: "dirección", solucion: "solución", evaluacion: "evaluación", coordinacion: "coordinación", ejecucion: "ejecución", supervision: "supervisión",
+  direccion: "dirección", solucion: "solución", evaluacion: "evaluación", coordinacion: "coordinación", ejecucion: "ejecución",
   contratacion: "contratación", planeacion: "planeación", investigacion: "investigación", negociacion: "negociación",
 };
 export const MAX_SUMMARY_CHARS = 200;
@@ -72,6 +72,11 @@ export const SECTION_ALIASES: Partial<Record<SectionId, string[]>> = {
   experience: ["Experiencia", "Experiencia laboral", "Experiencia profesional", "Historia laboral", "Trayectoria laboral", "Work experience", "Experience"],
   education: ["Formación", "Formación académica", "Estudios", "Educación", "Education"],
   skills: ["Habilidades", "Competencias", "Conocimientos", "Habilidades técnicas", "Skills"],
+  // the headings below only end the section before them
+  courses: ["Cursos", "Certificaciones", "Certificados", "Diplomados", "Formación complementaria"],
+  achievements: ["Reconocimientos", "Premios"],
+  references: ["Referencias laborales", "Referencias personales"],
+  other: ["Proyectos", "Proyectos personales", "Proyectos académicos", "Publicaciones", "Voluntariado", "Intereses"],
 }; // list chosen
 // English heading names. One shared heading index reads both lists: no heading word means a different section in the other language.
 export const SECTION_ALIASES_EN: Partial<Record<SectionId, string[]>> = {
@@ -81,9 +86,9 @@ export const SECTION_ALIASES_EN: Partial<Record<SectionId, string[]>> = {
   skills: ["Technical Skills", "Key Skills", "Core Skills", "Core Competencies", "Competencies", "Skills and Tools"],
   languages: ["Languages"],
   courses: ["Courses and Certifications", "Certifications", "Courses"],
-  achievements: ["Achievements", "Accomplishments"],
+  achievements: ["Achievements", "Accomplishments", "Awards", "Honors and Awards"],
   references: ["References"],
-  other: ["Additional Information"],
+  other: ["Additional Information", "Projects", "Personal Projects", "Publications", "Volunteering", "Volunteer Experience", "Interests"],
 };
 
 export const MAX_HEADING_WORDS = 6; // chosen
@@ -96,9 +101,10 @@ export const MAX_PAGES_TIERS: { upTo: number; pages: number }[] = [
 ];
 
 export const YEAR_SOURCE = "\\b(19[5-9]\\d|20\\d\\d)\\b"; // range chosen
-// "Present" counts only as the end of a range: a year, a range mark (or none before "to date" / "a la fecha"), then the word. Matched on folded, lower-case text.
+// "Present" counts only as the end of a range: a year, a range mark (or none before "to date" / "a la fecha"), then the word. "Desde 2012" counts when it stands alone or after a mark and ends the line. Matched on folded, lower-case text.
 export const OPEN_END_SOURCE =
-  "\\b(?:19[5-9]\\d|20\\d\\d)(?:\\s*[-–—]+\\s*|\\s+(?:to|until|a|hasta|al)\\s+)(?:actualidad|actual|presente|present|currently|current|today|hoy|now|to date|a la fecha)\\b|\\b(?:19[5-9]\\d|20\\d\\d)\\s+(?:to date|a la fecha)\\b";
+  "\\b(?:19[5-9]\\d|20\\d\\d)(?:\\s*[-–—]+\\s*(?:(?:a|hasta)\\s+)?|\\s+(?:to|until|a|hasta|al)\\s+)(?:(?:la|el)\\s+)?(?:actualidad|actualmente|actual|presente|present|currently|current|today|hoy|now|to date|a la fecha|fecha)\\b|\\b(?:19[5-9]\\d|20\\d\\d)\\s+(?:to date|a la fecha)\\b" +
+  "|(?:^|[-–—,;:|(•·]\\s*)(?:desde|since)\\s+(?:[a-z]+\\.?\\s+(?:de\\s+)?|\\d{1,2}[/.-])?(?:19[5-9]\\d|20\\d\\d)[\\s.)]*$";
 
 export const EXCLUDED_PATTERNS: Record<string, string[]> = {
   age: ["\\bedad\\s*:", "\\b\\d{2}\\s+años\\s+de\\s+edad\\b"],
@@ -112,9 +118,9 @@ export const EXCLUDED_PATTERNS: Record<string, string[]> = {
   ],
 };
 
-// Odd characters (ranges chosen).
+// Odd characters (ranges chosen). The bullets ▪ ○ ● ◦ of word processors are not odd.
 export const ODD_ALWAYS_SOURCE = "\\uFFFD|\\p{Co}";
-export const ODD_ICON_CLASS = "[\\u2600-\\u27BF\\u{1F300}-\\u{1FAFF}\\u25A0-\\u25FF\\uF0B7]";
+export const ODD_ICON_CLASS = "(?![\\u25AA\\u25CB\\u25CF\\u25E6])[\\u2600-\\u27BF\\u{1F300}-\\u{1FAFF}\\u25A0-\\u25FF\\uF0B7]";
 
 export const TAG_EMAIL = "[CORREO]";
 export const TAG_PHONE = "[TELÉFONO]";
@@ -124,7 +130,7 @@ export const EXCLUDED_PATTERNS_EN: Record<string, string[]> = {
   age: ["\\bage\\s*:", "\\b\\d{2}\\s+years?\\s+old\\b"],
   birth_date: ["date\\s+of\\s+birth", "\\bd\\.?o\\.?b\\.?\\s*:", "\\bborn\\s+(on|in)\\b"],
   marital_status: ["marital\\s+status", "\\b(married|divorced|widowed)\\b"],
-  full_address: ["\\b\\d{1,5}\\s+(?:[a-z.]+\\s+){1,3}(?:street|avenue|ave|road|boulevard|blvd)\\b", "\\b(?:apt|apartment|suite)\\.?\\s*#?\\d+"],
+  full_address: ["(?:^|[,:;|(]\\s*|\\b(?:at|address)\\s+)\\d{1,5}[abc]?\\s+(?:[a-z.]+\\s+){1,3}(?:street|avenue|ave|road|boulevard|blvd)\\b", "(?:\\b(?:apt|apartment)|(?:^|[,;|]\\s*)suite)\\.?\\s*#?\\d+"],
 };
 
 // Fixed list of words that are always misspelt as written on the left (never a word valid in some English): counted by code in every English CV, like ALWAYS_ACCENTED in Spanish.

@@ -6,14 +6,18 @@ test.beforeEach(({ page }) => page.route("**/api/jobs", (r) => r.fulfill({ statu
 
 const fixture = (n: string) => path.join(__dirname, "fixtures", n);
 
+// Sunday 20:00 in Bogotá, an hour after the day of the budget (UTC) began: the next one begins on Monday at 19:00
+test.use({ timezoneId: "America/Bogota" });
+test.beforeEach(({ page }) => page.clock.setFixedTime(new Date("2027-01-04T01:00:00Z")));
+
 // No model key on this machine: every test answers /api/score itself.
 const COPY = {
-  en: { daily: "There is not enough free use left today for this. Come back tomorrow", rate: "You can try again in 42 minutes", example: /See the example|See an example/, scores: "limit of scores for this hour", matches: "limit of matches for this hour", interviews: "limit of interviews for this hour" },
-  es: { daily: "Lo que queda hoy del uso gratuito no alcanza para esto. Vuelve mañana", rate: "Puedes volver a intentarlo en 42 minutos", example: /Ver el ejemplo|Ver un ejemplo/, scores: "límite de puntajes de esta hora", matches: "límite de comparaciones de esta hora", interviews: "límite de entrevistas de esta hora" },
+  en: { daily: /Come back after 7:00\sPM on Monday \(your time\)/, rate: "You can try again in 42 minutes", example: /See the example|See an example/, scores: "limit of scores for this hour", matches: "limit of matches for this hour", interviews: "limit of interviews for this hour" },
+  es: { daily: /Vuelve a partir del lunes a las 7:00\sp\.\sm\. \(tu hora\)/, rate: "Puedes volver a intentarlo en 42 minutos", example: /Ver el ejemplo|Ver un ejemplo/, scores: "límite de puntajes de esta hora", matches: "límite de comparaciones de esta hora", interviews: "límite de entrevistas de esta hora" },
 };
 
 for (const lang of ["en", "es"] as const) {
-  test(`503 daily_limit, ${lang}: the card says come back tomorrow and the stored example still opens`, async ({ page }) => {
+  test(`503 daily_limit, ${lang}: the card says when to come back, in the visitor's time zone and the stored example still opens`, async ({ page }) => {
     let calls = 0;
     await page.route("**/api/score", (r) => { calls++; return r.fulfill({ status: 503, json: { error: "x", code: "daily_limit" } }); });
     await page.addInitScript((l) => localStorage.setItem("cameiandocv-lang", l), lang);
@@ -21,12 +25,13 @@ for (const lang of ["en", "es"] as const) {
     await page.locator("#cv-file").setInputFiles(fixture("cv-ficticio.docx"));
     const alert = page.locator(".state-card[role=alert]");
     await expect(alert).toContainText(COPY[lang].daily);
+    await expect(alert).not.toContainText(/tomorrow|today|mañana|hoy/);
     await alert.getByRole("button", { name: COPY[lang].example }).click();
     await expect(page.locator("[data-criterion]")).toHaveCount(7);
     expect(calls).toBe(1); // the example made no request
   });
 
-  test(`503 daily_limit on match, ${lang}: the card says come back tomorrow`, async ({ page }) => {
+  test(`503 daily_limit on match, ${lang}: the card says when to come back, in the visitor's time zone`, async ({ page }) => {
     await page.route("**/api/match", (r) => r.fulfill({ status: 503, json: { error: "x", code: "daily_limit" } }));
     await page.addInitScript((l) => localStorage.setItem("cameiandocv-lang", l), lang);
     await page.goto("/");
@@ -36,7 +41,7 @@ for (const lang of ["en", "es"] as const) {
     await expect(page.locator(".state-card[role=alert]")).toContainText(COPY[lang].daily);
   });
 
-  test(`503 daily_limit on the interview, ${lang}: the card says come back tomorrow`, async ({ page }) => {
+  test(`503 daily_limit on the interview, ${lang}: the card says when to come back, in the visitor's time zone`, async ({ page }) => {
     await page.route("**/api/interview", (r) => r.fulfill({ status: 503, json: { error: "x", code: "daily_limit" } }));
     await page.addInitScript((l) => localStorage.setItem("cameiandocv-lang", l), lang);
     await page.goto("/");

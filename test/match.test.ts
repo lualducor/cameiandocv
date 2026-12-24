@@ -7,7 +7,7 @@ import { SAMPLE_MATCH, SAMPLE_MATCH_EN } from "../app/lib/sample-match.ts";
 import { SAMPLE_POSTING_EN, SAMPLE_POSTING_ES } from "../app/lib/sample-posting.ts";
 import { MATCH_DELIMITER } from "../lib/match/constants.ts";
 import { fixFor, locate, matchCv, percent, verifyRequirements } from "../lib/match/match.ts";
-import { extractRequirements, findInCv } from "../lib/match/model.ts";
+import { extractRequirements, findInCv, validateFound, validateRequirements } from "../lib/match/model.ts";
 import { prepare } from "../lib/score/text.ts";
 import { toolReply, withBedrock } from "./helpers.ts";
 import { SAMPLE_SCRIPTS, matchSend } from "./match-mock.ts";
@@ -32,11 +32,34 @@ test("verifyRequirements drops a requirement whose quote is not in the posting, 
   const posting = "We need SQL.\nAlso Excel is a plus.";
   const kept = verifyRequirements([
     { text: "SQL", quote: "we need   sql.", kind: "required" },
-    { text: "SQL again", quote: "We need SQL.", kind: "required" },
+    { text: "sql", quote: "We need SQL.", kind: "required" },
     { text: "Rust", quote: "Rust experience", kind: "required" },
     { text: "Excel", quote: "Excel is a plus", kind: "nice" },
   ], posting);
   assert.deepEqual(kept.map((r) => r.text), ["SQL", "Excel"]);
+});
+
+test("three requirements quoted from one line of the posting are three requirements", async () => {
+  const posting = "Python, SQL y Excel avanzado";
+  const reqs = ["Python", "SQL", "Excel avanzado"].map((text) => ({ text, quote: posting, kind: "required" as const }));
+  const r = await matchCv("Uso Python cada día.", posting, { extract: async () => reqs, find: async () => [{ id: 0, line: "Uso Python cada día." }], lang: "es" });
+  assert.equal(r.percent, 33);
+  assert.deepEqual(r.missing.map((x) => x.requirement), ["SQL", "Excel avanzado"]);
+});
+
+test("a requirement is met when more than half of the votes find it: 2 of 3, not 1 of 3", async () => {
+  const cv = "Uso Python cada día. Uso SQL cada semana.";
+  const reqs = ["Python", "SQL"].map((text) => ({ text, quote: text, kind: "required" as const }));
+  let vote = 0;
+  const find = async () => [{ id: 0, line: vote < 2 ? "Uso Python cada día." : null }, { id: 1, line: vote++ === 0 ? "Uso SQL cada semana." : null }];
+  const r = await matchCv(cv, "Python SQL", { extract: async () => reqs, find, lang: "es" });
+  assert.deepEqual([r.met, r.missing].map((l) => l.map((x) => x.requirement)), [["Python"], ["SQL"]]);
+});
+
+test("a CV line or a posting quote of any length is accepted; its text is still checked", () => {
+  const long = "Lideré proyectos de datos. ".repeat(20);
+  assert.equal(validateFound({ matches: [{ id: 0, cv_line: long }] }, 1)[0].line, long);
+  assert.equal(validateRequirements({ requirements: [{ text: "SQL", quote: long, kind: "required" }] })[0].quote, long);
 });
 
 test("percentage: all met, none met, mixed weights, no requirements", () => {

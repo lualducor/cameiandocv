@@ -32,7 +32,21 @@ const shapes: Record<string, string> = {
   "marks in a row": "<<1>>".repeat(N / 5),
   "open marks": "<<".repeat(N / 2),
   "close marks": ">>".repeat(N / 2),
+  "open comments": "<!--".repeat(N / 4),
+  "dots then a letter": `${".".repeat(N - 1)}a`,
+  "open end words": "2019 - a la ".repeat(N / 12),
+  "year then spaces": `2019${" ".repeat(N - 5)}x`,
+  "id label then spaces": `cédula${" ".repeat(N - 16)}[TELÉFONO]`,
+  "id labels": "c.c. [TELÉFONO] ".repeat(N / 16),
+  "street numbers": ", 5 a b c".repeat(N / 9),
 };
+
+test("comments that never close stay fast at the size of the largest body", () => {
+  const t = performance.now();
+  prepare("<!--".repeat(50_000));
+  const ms = performance.now() - t;
+  assert.ok(ms < 250, `${ms.toFixed(0)} ms`);
+});
 
 for (const [name, text] of Object.entries(shapes)) {
   test(`redaction and code criteria stay fast on 30 000 characters: ${name}`, () => {

@@ -31,6 +31,7 @@ export default function CvCoach() {
   const [pick, setPick] = useState<{ to: "match" | "interview"; text: string } | null>(null); // a new object on each click
   const heading = useRef<HTMLHeadingElement>(null);
   const scrollTo = useRef<string | null>(null);
+  const latest = useRef(0); // number of the last upload, example or return to the start: an answer to an earlier one is ignored
 
   useEffect(() => {
     if (st.s === "result") heading.current?.focus();
@@ -41,6 +42,7 @@ export default function CvCoach() {
   }, [st]);
 
   function showSample() {
+    latest.current++;
     const r = SAMPLES[lang].result;
     setPick(null);
     setAnnounce(t.result.announce(r.total, verdictOf(r.total, t)));
@@ -49,6 +51,7 @@ export default function CvCoach() {
   }
 
   function home(target?: string) {
+    latest.current++;
     setPick(null);
     setAnnounce("");
     scrollTo.current = target ?? null;
@@ -62,18 +65,22 @@ export default function CvCoach() {
   }
 
   async function run(f: File) {
+    const n = ++latest.current;
     setPick(null);
     try {
       setAnnounce(t.states.announce.reading);
       setSt({ s: "reading" });
       const text = await readCv(f);
+      if (n !== latest.current) return;
       setAnnounce(t.states.announce.scoring);
       setSt({ s: "scoring" });
       const r = await scoreCv(text);
+      if (n !== latest.current) return;
       setAnnounce(t.result.announce(r.total, verdictOf(r.total, t)));
       setSt({ s: "result", r, cv: text });
       window.scrollTo(0, 0);
     } catch (e) {
+      if (n !== latest.current) return;
       if (e instanceof ScoreError) {
         if (e.kind === "rate") problem({ kind: "rate", minutes: e.retryAfter === null ? null : Math.max(1, Math.ceil(e.retryAfter / 60)) });
         else if (e.kind === "server") problem({ kind: "server", msg: e.message, lang: e.lang });

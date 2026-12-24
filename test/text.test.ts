@@ -36,6 +36,11 @@ test("clean: invisible characters, html and blank-line runs", () => {
   assert.equal(clean("a\u00ADb\u200Ec\u200Fd\u061Ce"), "abcde");
 });
 
+test("clean: a comment is removed, and an unclosed one before it stays", () => {
+  assert.equal(clean("a<!-- x\ny -->b<!---->c"), "abc");
+  assert.equal(clean("a <!-- b <!-- c --> d"), "a <!-- b  d");
+});
+
 test("marks: no double bracket leaves prepare, whatever stands between, and no word is lost", () => {
   let seed = 7;
   const next = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
