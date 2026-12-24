@@ -7,7 +7,7 @@ import UploadButton from "./UploadButton";
 export type Problem =
   | { kind: "rate"; minutes: number | null; again?: boolean } // again: the interview is still valid when the wait is over
   | { kind: "feedbackDaily"; again: boolean } // again: the interview is still valid when a place may be free
-  | { kind: "daily" | "crowded" | "busy" | "unavailable" | "network" | "tooLarge" | "unreadable" | "invalid" | "language" }
+  | { kind: "daily" | "crowded" | "busy" | "unavailable" | "network" | "reader" | "tooLarge" | "unreadable" | "invalid" | "language" }
   | { kind: "server"; msg: string; lang?: string | null }; // lang: language of msg, when the server said
 
 const ICON: Record<string, React.ReactNode> = {
@@ -18,6 +18,7 @@ const ICON: Record<string, React.ReactNode> = {
   busy: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
   unavailable: <><path d="M7 18h10a4 4 0 0 0 .6-7.95A6 6 0 0 0 6 9.5 4.3 4.3 0 0 0 7 18z" /><path d="M4 4l16 16" /></>,
   network: <><path d="M7 18h10a4 4 0 0 0 .6-7.95A6 6 0 0 0 6 9.5 4.3 4.3 0 0 0 7 18z" /><path d="M4 4l16 16" /></>,
+  reader: <><path d="M7 18h10a4 4 0 0 0 .6-7.95A6 6 0 0 0 6 9.5 4.3 4.3 0 0 0 7 18z" /><path d="M4 4l16 16" /></>,
   tooLarge: <><path d="M7 3h7l5 5v13H7z" /><path d="M14 3v5h5" /><path d="M13 12v4M13 18.5v.01" /></>,
   unreadable: <><path d="M7 3h7l5 5v13H7z" /><path d="M14 3v5h5" /><path d="M10.5 13l4 4M14.5 13l-4 4" /></>,
   language: <><path d="M7 3h7l5 5v13H7z" /><path d="M14 3v5h5" /><path d="M9.5 14h5M9.5 17h3" /></>,

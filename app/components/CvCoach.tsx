@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { MAX_BYTES, isValidCvFile, readCv } from "../lib/read-cv";
+import { MAX_BYTES, ReaderError, isValidCvFile, readCv } from "../lib/read-cv";
 import { scoreCv, ScoreError } from "../lib/score-client";
 import { SAMPLES } from "../lib/samples";
 import type { ScoreResult } from "../lib/score-client";
@@ -85,7 +85,8 @@ export default function CvCoach() {
         if (e.kind === "rate") problem({ kind: "rate", minutes: e.retryAfter === null ? null : Math.max(1, Math.ceil(e.retryAfter / 60)) });
         else if (e.kind === "server") problem({ kind: "server", msg: e.message, lang: e.lang }); // the same file would be refused again
         else if (e.kind !== "feedbackDaily") problem({ kind: e.kind }, f);
-      } else problem({ kind: "unreadable" });
+      } else if (e instanceof ReaderError) problem({ kind: "reader" }, f);
+      else problem({ kind: "unreadable" });
     }
   }
 

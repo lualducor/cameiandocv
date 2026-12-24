@@ -204,7 +204,7 @@ h3 { font-size: 20px; font-weight: 600; line-height: 1.25; }
 
 /* mock interview */
 .chat { list-style: none; display: flex; flex-direction: column; gap: var(--s3); padding: 0; margin: 0; }
-.chat-turn { display: flex; flex-direction: column; gap: var(--s1); padding: var(--s3) 0; border-top: 1px solid var(--hair); overflow-wrap: anywhere; }
+.chat-turn { display: flex; flex-direction: column; gap: var(--s1); padding: var(--s3) 0; border-top: 1px solid var(--hair); overflow-wrap: anywhere; scroll-margin-top: var(--s4); }
 .chat-q { font-weight: 500; }
 .chat-a { white-space: pre-wrap; }
 .star-parts { display: flex; flex-direction: column; gap: var(--s2); margin: 0; }

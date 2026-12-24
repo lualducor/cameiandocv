@@ -1,11 +1,30 @@
 export const MAX_BYTES = 2_097_152;
-const PDF = "application/pdf";
-const DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+const WAIT_MS = 60_000; // for each download of a reader, and for the reading of a PDF
 
+/** By name and size only: some file apps send a generic type. The reader refuses a file that is not what its name says. */
 export function isValidCvFile(f: File): boolean {
-  const n = f.name.toLowerCase();
-  const ok = (n.endsWith(".pdf") && (f.type === PDF || f.type === "")) || (n.endsWith(".docx") && (f.type === DOCX || f.type === ""));
-  return ok && f.size > 0 && f.size <= MAX_BYTES;
+  return /\.(pdf|docx)$/i.test(f.name) && f.size > 0 && f.size <= MAX_BYTES;
+}
+
+/** The code that reads the file did not arrive: the file is not to blame. */
+export class ReaderError extends Error {}
+
+function within<T>(work: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout>;
+  return Promise.race([work, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("timeout")), WAIT_MS); })]).finally(() => clearTimeout(timer));
+}
+const arrived = <T>(download: Promise<T>): Promise<T> => within(download).catch((e) => { throw new ReaderError(String(e)); });
+
+function withResolvers<T>(): PromiseWithResolvers<T> {
+  let resolve!: PromiseWithResolvers<T>["resolve"], reject!: PromiseWithResolvers<T>["reject"];
+  const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; });
+  return { promise, resolve, reject };
+}
+
+async function download(url: string): Promise<void> {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`status ${res.status}`);
+  await res.arrayBuffer();
 }
 
 export type PdfItem = { str?: string; hasEOL?: boolean; transform?: number[]; width?: number; height?: number };
@@ -103,18 +122,34 @@ export function docxBody(root: DocxNode): string {
 export async function readCv(file: File): Promise<string> {
   let text: string;
   if (file.name.toLowerCase().endsWith(".pdf")) {
-    const pdfjs = await import("pdfjs-dist");
-    pdfjs.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).toString();
-    const pdf = await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
-    const pages: string[] = [];
-    for (let i = 1; i <= pdf.numPages; i++) {
-      const content = await (await pdf.getPage(i)).getTextContent();
-      pages.push(pageText(content.items as PdfItem[]));
+    // Safari before 17.4, Chrome before 119 and Firefox before 121: the one function that the legacy build of pdfjs needs and does not bring
+    Promise.withResolvers ??= withResolvers;
+    const olderBrowser = Promise.withResolvers === withResolvers;
+    // the legacy build: the modern one calls functions that only the newest browsers have
+    const pdfjs = await arrived(import("pdfjs-dist/legacy/build/pdf.mjs"));
+    const workerSrc = new URL("pdfjs-dist/legacy/build/pdf.worker.min.mjs", import.meta.url).toString();
+    await arrived(download(workerSrc)); // into the browser's cache: after one failed worker, pdfjs refuses every later one until the page is reloaded
+    pdfjs.GlobalWorkerOptions.workerSrc = workerSrc;
+    if (olderBrowser) await arrived(import(/* turbopackIgnore: true */ workerSrc)); // pdfjs then reads in the page, where the function above is
+    const worker = new pdfjs.PDFWorker();
+    try {
+      await arrived(worker.promise);
+      const data = new Uint8Array(await file.arrayBuffer());
+      text = await within((async () => {
+        const pdf = await pdfjs.getDocument({ data, worker }).promise;
+        const pages: string[] = [];
+        for (let i = 1; i <= pdf.numPages; i++) {
+          const content = await (await pdf.getPage(i)).getTextContent();
+          pages.push(pageText(content.items as PdfItem[]));
+        }
+        return pages.join("\n\n");
+      })());
+    } finally {
+      worker.destroy(); // also stops a read that never ends
     }
-    text = pages.join("\n\n");
   } else {
     // @ts-expect-error mammoth ships no types for its browser build
-    const mammoth: { convertToHtml(o: { arrayBuffer: ArrayBuffer }, options: { transformDocument(d: DocxNode): DocxNode }): Promise<unknown> } = await import("mammoth/mammoth.browser.js");
+    const mammoth: { convertToHtml(o: { arrayBuffer: ArrayBuffer }, options: { transformDocument(d: DocxNode): DocxNode }): Promise<unknown> } = await arrived(import("mammoth/mammoth.browser.js"));
     const arrayBuffer = await file.arrayBuffer();
     let body = "";
     await mammoth.convertToHtml({ arrayBuffer }, { transformDocument: (d) => { body = docxBody(d); return { ...d, children: [] }; } }); // the text is all we need: no HTML is made

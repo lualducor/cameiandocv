@@ -95,6 +95,7 @@ export default function InterviewPanel({ cv, t, ui, onAnnounce, pick }: { cv: st
   const [startCv, setStartCv] = useState(cv); // the signature covers the CV: call 2 sends the same text as call 1, whatever the site language does to the stored sample
   const [startPosting, setStartPosting] = useState(""); // and the posting: a job card may change the box during an interview
   const box = useRef<HTMLTextAreaElement>(null);
+  const current = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
 
   const live = stored ? ui : startLang;
@@ -106,13 +107,24 @@ export default function InterviewPanel({ cv, t, ui, onAnnounce, pick }: { cv: st
   const shownItems = sample ? sample.items : items;
 
   useEffect(() => {
-    if (phase === "asking") box.current?.focus();
+    if (phase === "asking") {
+      box.current?.focus({ preventScroll: true });
+      current.current?.scrollIntoView(); // the question, then the box: a phone's keyboard leaves room for little more
+    }
     if (phase === "done") heading.current?.focus();
     if (phase === "starting" || phase === "reading") { // the button that was pressed is gone
       status.current?.focus({ preventScroll: true });
       status.current?.scrollIntoView({ block: "center" });
     }
   }, [phase, answers.length]);
+
+  const unsaved = answers.length > 0 && phase !== "done";
+  useEffect(() => {
+    if (!unsaved) return;
+    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = true; }; // returnValue: Chrome before 119
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [unsaved]);
 
   function reset() {
     setPhase("form"); setIv(null); setAnswers([]); setDraft(""); setItems([]); setStored(false); setProblem(null);
@@ -211,20 +223,22 @@ export default function InterviewPanel({ cv, t, ui, onAnnounce, pick }: { cv: st
         </form>
       )}
       {transcript.length > 0 && phase !== "done" && (
-        <ol className="chat" role="log" aria-label={i.list}>
-          {transcript.map((q, k) => (
-            <li key={q.n} className="chat-turn" lang={live}>
-              <Question q={q} t={ti} />
-              <span className="small">{ti.interview.you}</span>
-              <span className="chat-a">{given[k]}</span>
-            </li>
-          ))}
-        </ol>
+        <div role="log" aria-label={i.list}>
+          <ol className="chat">
+            {transcript.map((q, k) => (
+              <li key={q.n} className="chat-turn" lang={live}>
+                <Question q={q} t={ti} />
+                <span className="small">{ti.interview.you}</span>
+                <span className="chat-a">{given[k]}</span>
+              </li>
+            ))}
+          </ol>
+        </div>
       )}
       {busy && <p ref={status} tabIndex={-1} className="small" role="status">{phase === "starting" ? i.working : i.reading}</p>}
       {asking && (
         <form onSubmit={(e) => { e.preventDefault(); send(); }} className="match-form" aria-labelledby="int-current">
-          <div id="int-current" className="chat-turn" lang={live} role="log" aria-label={i.interviewer}>
+          <div id="int-current" ref={current} className="chat-turn" lang={live} role="log" aria-label={i.interviewer}>
             <Question q={asking} t={ti} />
           </div>
           <label htmlFor="int-answer">{i.answerLabel}</label>

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { deflateRawSync } from "node:zlib";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
-import { docxHeader, pageText, readCv } from "../app/lib/read-cv.ts";
+import { docxHeader, pageText, readCv, isValidCvFile, MAX_BYTES } from "../app/lib/read-cv.ts";
 import type { PdfItem } from "../app/lib/read-cv.ts";
 import { prepare } from "../lib/score/text.ts";
 import { scoreCv } from "../lib/score/score.ts";
@@ -143,4 +143,11 @@ test("DOCX body: a break or a text box between two numbers keeps them apart, and
     assert.deepEqual(await body(run("3001234567") + gap + run("6012345678")), ["[TELÉFONO]", "[TELÉFONO]", "Uno dos"], gap);
   }
   assert.deepEqual(await body(run("3001234567") + box), ["[TELÉFONO]", "[TELÉFONO]", "Uno dos"]);
+});
+
+test("a file is accepted by its name and size, whatever type the phone gives it", () => {
+  const file = (name: string, type: string, size = 10) => new File([new Uint8Array(size)], name, { type });
+  for (const type of ["", "application/pdf", "application/octet-stream", "application/x-pdf", "application/zip"]) for (const name of ["cv.pdf", "CV.PDF", "cv.docx"]) assert.ok(isValidCvFile(file(name, type)), `${name} ${type}`);
+  assert.ok(isValidCvFile(file("cv.pdf", "", MAX_BYTES)));
+  for (const f of [file("cv.pdf", "", 0), file("cv.pdf", "application/pdf", MAX_BYTES + 1), file("cv.txt", "application/pdf"), file("cvpdf", "application/pdf"), file("cv.pdf.zip", "")]) assert.ok(!isValidCvFile(f), f.name);
 });

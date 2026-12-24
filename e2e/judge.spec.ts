@@ -44,6 +44,7 @@ for (const lang of LANGS) {
       const t = DICT[lang];
       if (from === "example") await page.getByRole("button", { name: t.hero.example, exact: true }).click();
       else await page.locator("#cv-file").setInputFiles(cv);
+      await expect(page.getByRole("heading", { level: 1 })).toBeFocused(); // the result takes the focus once; a key pressed in that instant would lose it
       const links = page.getByRole("navigation", { name: t.result.next });
       for (const [name, id] of [[t.result.nextJobs, "#jobs-title"], [t.match.title, "#match-title"], [t.interview.title, "#int-title"]]) {
         await links.getByRole("link", { name, exact: true }).press("Enter");
@@ -207,7 +208,7 @@ test("a match that fails while the visitor writes elsewhere shows its card and l
     await box.pressSequentially("typing");
     drops[n]();
     await expect(alert(page)).toBeVisible();
-    await inView(box); // the card opens above it
+    await expect(box).toBeInViewport({ ratio: 0.99 }); // the card opens above it; WebKit rounds away part of a pixel
     await page.keyboard.type(" more ");
     text += "typing more ";
     await expect(box).toBeFocused();
