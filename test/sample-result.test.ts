@@ -7,7 +7,9 @@ import { SAMPLE_CV_TEXT, SAMPLE_CV_TEXT_EN } from "../app/lib/sample-cv.ts";
 import { SAMPLE_RESULT, SAMPLE_RESULT_EN } from "../app/lib/sample-result.ts";
 import { codeCriteria } from "../lib/score/code-criteria.ts";
 import { criterionText } from "../lib/score/rubric.ts";
+import { scoreCv } from "../lib/score/score.ts";
 import { prepare } from "../lib/score/text.ts";
+import { answer } from "./helpers.ts";
 
 const rubric = parse(readFileSync(new URL("../rubric/cv-score.yaml", import.meta.url), "utf8")) as {
   criteria: { id: string; name: string; weight: number; levels: { points: number }[] }[];
@@ -60,3 +62,20 @@ for (const lang of ["es", "en"] as const) {
     );
   });
 }
+
+// The model's quotes of the stored English run: the languages line was the third. It is the last line of the CV and quotes are in text order, so no other line could take its place.
+test("a line of only languages is not a keyword to back up: the fix goes, the points stay", async () => {
+  const run = async (cv: string, lang: "es" | "en", quotes: string[]) => {
+    const a = answer({ keywords: "bajo" });
+    a.keywords.quotes = quotes;
+    return (await scoreCv(cv, { callModel: async () => a, lang })).criteria.find((c) => c.id === "keywords")!;
+  };
+  const stored = SAMPLE_RESULT_EN.criteria.find((c) => c.id === "keywords")!;
+  const lines = ["Proactive and results-driven person, eager to learn and to grow on a data team.", "Excel, basic SQL, basic Python, teamwork, communication, responsibility."];
+  const en = await run(SAMPLE_CV_TEXT_EN, "en", [...lines, "Native English. Intermediate Spanish."]);
+  assert.deepEqual([en.fixes, en.points], [stored.fixes, stored.points]);
+  assert.equal(en.points, (await run(SAMPLE_CV_TEXT_EN, "en", lines)).points);
+  assert.equal((await run(SAMPLE_CV_TEXT, "es", ["Español nativo. Inglés intermedio.", "Inglés (B2)"])).fixes.length, 1);
+  // a language next to a term of the job, or a level with no language, is still shown
+  assert.equal((await run(SAMPLE_CV_TEXT, "es", ["Traductora de inglés", "Nivel avanzado", "Excel básico, inglés básico"])).fixes.length, 4);
+});

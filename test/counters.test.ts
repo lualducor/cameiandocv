@@ -159,7 +159,7 @@ test("holds: taken on one instance, spent by the feedback on the other, even whe
 test("holds: parallel holds of two instances never pass the budget or MAX_HOLDS; each release gives back one hold, once", async () => {
   const t = new FakeTable();
   t.delay = jitter;
-  assert.equal(MAX_HOLDS, 8); // the README says eight
+  assert.equal(MAX_HOLDS, 8); // docs/design.md says eight
   await withTable(t, async () => {
     const res = await Promise.all(Array.from({ length: 60 }, (_, i) => both[i % 2].holdFeedback(id(i), NOW + HOUR, NOW)));
     assert.deepEqual([res.filter((r) => r === "held").length, res.filter((r) => r === "busy").length], [MAX_HOLDS, 60 - MAX_HOLDS]);

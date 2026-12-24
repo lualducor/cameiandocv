@@ -10,13 +10,13 @@ type Step = { h: string; p: string };
 
 const en = {
   htmlLang: "en",
-  title: "cameiandocv",
+  title: "cameiando",
   description: "A free score from 0 to 100 for a CV written in Spanish or English, with corrections on your own sentences, and a match against a job posting. It also finds jobs in Colombia that fit your CV and lets you practice the interview.",
   skip: "Skip to content",
   nav: { measure: "What we measure", code: "Code", lang: "Language" },
   hero: {
-    title: "How strong is your CV?",
-    lead: "A score from 0 to 100 and corrections on your own sentences. Works on CVs written in Spanish or English; the corrections come in the language of your CV. Then see jobs in Colombia that fit it, match it to a posting and practice the interview.",
+    title: "Four questions before you apply for a job",
+    lead: "How strong is my CV? Which jobs in Colombia fit it? Does it show what a posting asks for? What will they ask me? Get a score with corrections, a job list, a match and a practice interview, for CVs in Spanish or English.",
     example: "See an example",
     upload: "Upload my CV",
     meta: "Free, no account · PDF or DOCX up to 2 MB · three analyses per hour",
@@ -198,13 +198,13 @@ export type Dict = typeof en;
 
 const es: Dict = {
   htmlLang: "es-CO",
-  title: "cameiandocv",
+  title: "cameiando",
   description: "Un puntaje gratis de 0 a 100 para tu hoja de vida en español o en inglés, con correcciones sobre tus propias frases, y una comparación con una oferta de empleo. También encuentra ofertas en Colombia que encajan con tu hoja de vida y te permite practicar la entrevista.",
   skip: "Saltar al contenido",
   nav: { measure: "Qué medimos", code: "Código", lang: "Idioma" },
   hero: {
-    title: "¿Qué tan fuerte es tu hoja de vida?",
-    lead: "Un puntaje de 0 a 100 y las correcciones sobre tus propias frases. Sirve para hojas de vida en español o en inglés; las correcciones llegan en el idioma de tu hoja de vida. Después mira ofertas en Colombia que encajan con ella, compárala con una oferta y practica la entrevista.",
+    title: "Cuatro preguntas antes de postularte a un empleo",
+    lead: "¿Qué tan fuerte es mi hoja de vida? ¿Qué empleos en Colombia encajan con ella? ¿Muestra lo que pide una oferta? ¿Qué me van a preguntar? Recibe un puntaje con correcciones, ofertas, una comparación y una entrevista de práctica, en español o en inglés.",
     example: "Ver un ejemplo",
     upload: "Subir mi hoja de vida",
     meta: "Gratis y sin crear cuenta · PDF o DOCX hasta 2 MB · tres análisis por hora",

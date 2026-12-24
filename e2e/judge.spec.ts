@@ -29,10 +29,10 @@ async function answerAll(page: Page, lang: Lang) {
 }
 
 for (const lang of LANGS) {
-  test(`${lang}: the home page names the jobs, the match and the interview`, async ({ page }) => {
+  test(`${lang}: the home page names the score, the jobs, the match and the interview`, async ({ page }) => {
     await speak(page, lang);
     await page.goto("/");
-    await expect(page.locator(".hero-lead")).toContainText(lang === "en" ? "see jobs in Colombia that fit it, match it to a posting and practice the interview" : "mira ofertas en Colombia que encajan con ella, compárala con una oferta y practica la entrevista");
+    await expect(page.locator(".hero-lead")).toContainText(lang === "en" ? "a score with corrections, a job list, a match and a practice interview" : "un puntaje con correcciones, ofertas, una comparación y una entrevista de práctica");
     await expect(page.locator('meta[name="description"]')).toHaveAttribute("content", /finds jobs in Colombia/);
     await expect(page.getByRole("link", { name: DICT[lang].measure.link })).toHaveAttribute("href", /\/blob\/main\/rubric\/cv-score\.yaml$/);
   });

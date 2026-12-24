@@ -1,6 +1,6 @@
 import { codeCriteria, maxPages } from "./code-criteria.ts";
 import type { CodeResult } from "./code-criteria.ts";
-import { MAX_FINDINGS_PER_CRITERION, MAX_QUOTES_SHOWN, MODEL_RUNS, MODEL_CRITERIA, SCORE_DEADLINE_MS } from "./constants.ts";
+import { LANGUAGE_LEVELS, LANGUAGE_NAMES, MAX_FINDINGS_PER_CRITERION, MAX_QUOTES_SHOWN, MODEL_RUNS, MODEL_CRITERIA, SCORE_DEADLINE_MS } from "./constants.ts";
 import type { ModelCriterionId } from "./constants.ts";
 import { errorKey, knownErrors, spellingLevel, takeVotes } from "./model.ts";
 import type { CallModel, ModelAnswer, SpellingError } from "./model.ts";
@@ -158,6 +158,12 @@ function codeCriterion(id: "ats_format" | "sections" | "length", c: CodeResult, 
   };
 }
 
+/** "Native English. Intermediate Spanish.": nothing in it is a keyword to put inside a sentence. */
+function onlyLanguages(quote: string): boolean {
+  const words = quote.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").match(/[\p{L}\p{N}]+/gu) ?? [];
+  return words.some((w) => LANGUAGE_NAMES.includes(w)) && words.every((w) => LANGUAGE_NAMES.includes(w) || LANGUAGE_LEVELS.includes(w));
+}
+
 function modelCriterion(id: Exclude<ModelCriterionId, "specificity">, a: ModelAnswer, lang: CvLang): CriterionResult {
   const P = PACKS[lang];
   const crit = criterion(id);
@@ -167,7 +173,7 @@ function modelCriterion(id: Exclude<ModelCriterionId, "specificity">, a: ModelAn
   if (entry.level !== top.key) {
     fixes.push(P.levelFixes[`${id}.${entry.level}`]);
     if (id === "spelling") for (const e of (entry.errors ?? []).slice(0, MAX_FINDINGS_PER_CRITERION)) fixes.push(`«${e.quote}» → «${e.correction}»`);
-    else for (const q of entry.quotes.slice(0, MAX_QUOTES_SHOWN)) fixes.push(P.quoteFixes[id](q));
+    else for (const q of entry.quotes.filter((q) => id !== "keywords" || !onlyLanguages(q)).slice(0, MAX_QUOTES_SHOWN)) fixes.push(P.quoteFixes[id](q));
   }
   return {
     id, name: criterionText(id, lang).name, max: crit.weight, summary: entry.summary, fixes,

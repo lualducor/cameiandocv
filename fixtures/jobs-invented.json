@@ -1,0 +1,187 @@
+{
+  "version": 1,
+  "snapshot_date": "2026-12-24",
+  "note": "INVENTED postings and employers, for a local run only. No real job is listed here.",
+  "postings": [
+    {
+      "id": "invented-01",
+      "url": "https://jobs.example/1",
+      "employer": "Comercializadora Ejemplo (inventada)",
+      "title": "Analista de datos junior",
+      "location": "Bogotá, D.C.",
+      "last_seen_at": "2026-12-24T15:00:00.000Z",
+      "text": "Oferta inventada para probar la app; el empleador no existe.\n\nPreparar reportes semanales de ventas y depurar bases de datos.\n\nRequisitos\n- SQL básico.\n- Excel con tablas dinámicas.\n- Un año de experiencia o práctica en análisis de datos.\n- Se valora Python."
+    },
+    {
+      "id": "invented-02",
+      "url": "https://jobs.example/2",
+      "employer": "Agencia Ficticia (inventada)",
+      "title": "Analista de datos de mercadeo",
+      "location": "Bogotá, D.C.",
+      "last_seen_at": "2026-12-24T15:00:00.000Z",
+      "text": "Oferta inventada para probar la app; el empleador no existe.\n\nMedir campañas y presentar los resultados al equipo comercial.\n\nRequisitos\n- SQL intermedio.\n- Power BI o Tableau.\n- Dos años de experiencia.\n- Inglés escrito."
+    },
+    {
+      "id": "invented-03",
+      "url": "https://jobs.example/3",
+      "employer": "Fictional Logistics (invented)",
+      "title": "Data Analyst",
+      "location": "Remoto, Colombia",
+      "last_seen_at": "2026-12-24T15:00:00.000Z",
+      "text": "Invented posting for a local run; the employer does not exist.\n\nBuild dashboards on deliveries and answer questions from the operations team.\n\nRequirements\n- SQL.\n- Python.\n- One dashboard tool.\n- Written English at B2."
+    },
+    {
+      "id": "invented-04",
+      "url": "https://jobs.example/4",
+      "employer": "Logística Ficticia (inventada)",
+      "title": "Analista de inventarios",
+      "location": "Soacha, Cundinamarca",
+      "last_seen_at": "2026-12-24T15:00:00.000Z",
+      "text": "Oferta inventada para probar la app; el empleador no existe.\n\nCruzar el inventario físico con el del sistema e informar las diferencias.\n\nRequisitos\n- Excel avanzado.\n- Un año de experiencia en inventarios.\n- Atención al detalle."
+    },
+    {
+      "id": "invented-05",
+      "url": "https://jobs.example/5",
+      "employer": "Tiendas Inventadas (inventadas)",
+      "title": "Practicante de analítica",
+      "location": "Medellín, Antioquia",
+      "last_seen_at": "2026-12-24T15:00:00.000Z",
+      "text": "Oferta inventada para probar la app; el empleador no existe.\n\nApoyar la actualización de tableros de ventas y la limpieza de datos.\n\nRequisitos\n- Estudiante de estadística, ingeniería o análisis de datos.\n- Excel.\n- Conocimientos básicos de SQL."
+    },
+    {
+      "id": "invented-06",
+      "url": "https://jobs.example/6",
+      "employer": "Servicios Inventados (inventados)",
+      "title": "Practicante de recursos humanos",
+      "location": "Bogotá, D.C.",
+      "last_seen_at": "2026-12-24T15:00:00.000Z",
+      "text": "Oferta inventada para probar la app; el empleador no existe.\n\nApoyar la selección de personal y el archivo de contratos.\n\nRequisitos\n- Estudiante de psicología o administración.\n- Manejo de Excel.\n- Buena redacción."
+    },
+    {
+      "id": "invented-07",
+      "url": "https://jobs.example/7",
+      "employer": "Papelería Imaginaria (inventada)",
+      "title": "Auxiliar administrativo",
+      "location": "Bogotá, D.C.",
+      "last_seen_at": "2026-12-24T15:00:00.000Z",
+      "text": "Oferta inventada para probar la app; el empleador no existe.\n\nRegistrar facturas, atender llamadas y organizar el archivo.\n\nRequisitos\n- Bachiller o técnico.\n- Un año de experiencia en oficina.\n- Manejo de Excel y correo."
+    },
+    {
+      "id": "invented-08",
+      "url": "https://jobs.example/8",
+      "employer": "Contadores de Mentira (inventados)",
+      "title": "Auxiliar contable",
+      "location": "Cali, Valle del Cauca",
+      "last_seen_at": "2026-12-24T15:00:00.000Z",
+      "text": "Oferta inventada para probar la app; el empleador no existe.\n\nRegistrar facturas y conciliar cuentas bancarias.\n\nRequisitos\n- Técnico en contabilidad.\n- Seis meses de experiencia.\n- Excel intermedio."
+    },
+    {
+      "id": "invented-09",
+      "url": "https://jobs.example/9",
+      "employer": "Logística Ficticia (inventada)",
+      "title": "Auxiliar de bodega",
+      "location": "Mosquera, Cundinamarca",
+      "last_seen_at": "2026-12-24T15:00:00.000Z",
+      "text": "Oferta inventada para probar la app; el empleador no existe.\n\nRecibir mercancía, preparar pedidos y contar el inventario.\n\nRequisitos\n- Bachiller.\n- Seis meses de experiencia en bodega.\n- Disponibilidad para turnos."
+    },
+    {
+      "id": "invented-10",
+      "url": "https://jobs.example/10",
+      "employer": "Comercializadora Ejemplo (inventada)",
+      "title": "Asesor comercial",
+      "location": "Medellín, Antioquia",
+      "last_seen_at": "2026-12-24T15:00:00.000Z",
+      "text": "Oferta inventada para probar la app; el empleador no existe.\n\nVisitar clientes, presentar el catálogo y cerrar ventas.\n\nRequisitos\n- Un año de experiencia en ventas.\n- Metas mensuales cumplidas.\n- Buena comunicación."
+    },
+    {
+      "id": "invented-11",
+      "url": "https://jobs.example/11",
+      "employer": "Telefonía Imaginaria (inventada)",
+      "title": "Asesor comercial de telefonía",
+      "location": "Barranquilla, Atlántico",
+      "last_seen_at": "2026-12-24T15:00:00.000Z",
+      "text": "Oferta inventada para probar la app; el empleador no existe.\n\nAtender clientes en el punto de venta y ofrecer planes.\n\nRequisitos\n- Bachiller.\n- Seis meses de experiencia en ventas o servicio al cliente."
+    },
+    {
+      "id": "invented-12",
+      "url": "https://jobs.example/12",
+      "employer": "Contacto Inventado (inventado)",
+      "title": "Asesor de servicio al cliente bilingüe",
+      "location": "Remoto, Colombia",
+      "last_seen_at": "2026-12-24T15:00:00.000Z",
+      "text": "Oferta inventada para probar la app; el empleador no existe.\n\nResponder solicitudes de clientes por chat y teléfono.\n\nRequisitos\n- Inglés B2.\n- Seis meses de experiencia en servicio al cliente.\n- Computador propio."
+    },
+    {
+      "id": "invented-13",
+      "url": "https://jobs.example/13",
+      "employer": "Tiendas Inventadas (inventadas)",
+      "title": "Vendedor de tienda",
+      "location": "Bogotá, D.C.",
+      "last_seen_at": "2026-12-24T15:00:00.000Z",
+      "text": "Oferta inventada para probar la app; el empleador no existe.\n\nAtender clientes, organizar la exhibición y manejar la caja.\n\nRequisitos\n- Bachiller.\n- Experiencia en tienda.\n- Disponibilidad los fines de semana."
+    },
+    {
+      "id": "invented-14",
+      "url": "https://jobs.example/14",
+      "employer": "Software Imaginario (inventado)",
+      "title": "Desarrollador Backend",
+      "location": "Remoto, Colombia",
+      "last_seen_at": "2026-12-24T15:00:00.000Z",
+      "text": "Oferta inventada para probar la app; el empleador no existe.\n\nConstruir y mantener las API de una plataforma de pedidos.\n\nRequisitos\n- Tres años con Node.js o Java.\n- PostgreSQL.\n- Pruebas automáticas.\n- Inglés para leer documentación."
+    },
+    {
+      "id": "invented-15",
+      "url": "https://jobs.example/15",
+      "employer": "Software Imaginario (inventado)",
+      "title": "Desarrollador Frontend",
+      "location": "Medellín, Antioquia",
+      "last_seen_at": "2026-12-24T15:00:00.000Z",
+      "text": "Oferta inventada para probar la app; el empleador no existe.\n\nConstruir pantallas accesibles para una aplicación web.\n\nRequisitos\n- Dos años con React y TypeScript.\n- CSS.\n- Pruebas en navegador."
+    },
+    {
+      "id": "invented-16",
+      "url": "https://jobs.example/16",
+      "employer": "Made-up Studio (invented)",
+      "title": "Frontend Developer",
+      "location": "Bogotá, D.C.",
+      "last_seen_at": "2026-12-24T15:00:00.000Z",
+      "text": "Invented posting for a local run; the employer does not exist.\n\nBuild web pages for clients and keep them fast and accessible.\n\nRequirements\n- Two years with React.\n- HTML and CSS.\n- Written English."
+    },
+    {
+      "id": "invented-17",
+      "url": "https://jobs.example/17",
+      "employer": "Logística Ficticia (inventada)",
+      "title": "Coordinador de operaciones",
+      "location": "Cali, Valle del Cauca",
+      "last_seen_at": "2026-12-24T15:00:00.000Z",
+      "text": "Oferta inventada para probar la app; el empleador no existe.\n\nProgramar rutas, seguir indicadores y dirigir a ocho personas.\n\nRequisitos\n- Profesional en ingeniería industrial o afín.\n- Tres años de experiencia.\n- Excel avanzado."
+    },
+    {
+      "id": "invented-18",
+      "url": "https://jobs.example/18",
+      "employer": "Montajes de Mentira (inventados)",
+      "title": "Técnico electricista",
+      "location": "Bucaramanga, Santander",
+      "last_seen_at": "2026-12-24T15:00:00.000Z",
+      "text": "Oferta inventada para probar la app; el empleador no existe.\n\nInstalar y mantener redes eléctricas de baja tensión.\n\nRequisitos\n- Técnico en electricidad.\n- Matrícula vigente.\n- Dos años de experiencia.\n- Trabajo en alturas."
+    },
+    {
+      "id": "invented-19",
+      "url": "https://jobs.example/19",
+      "employer": "Clínica Inventada (inventada)",
+      "title": "Auxiliar de enfermería",
+      "location": "Bogotá, D.C.",
+      "last_seen_at": "2026-12-24T15:00:00.000Z",
+      "text": "Oferta inventada para probar la app; el empleador no existe.\n\nApoyar el cuidado de pacientes y registrar signos vitales.\n\nRequisitos\n- Técnico en auxiliar de enfermería.\n- Un año de experiencia.\n- Turnos rotativos."
+    },
+    {
+      "id": "invented-20",
+      "url": "https://jobs.example/20",
+      "employer": "Restaurante Imaginario (inventado)",
+      "title": "Cocinero",
+      "location": "Cartagena, Bolívar",
+      "last_seen_at": "2026-12-24T15:00:00.000Z",
+      "text": "Oferta inventada para probar la app; el empleador no existe.\n\nPreparar platos de la carta y controlar los insumos.\n\nRequisitos\n- Técnico en cocina.\n- Un año de experiencia.\n- Manipulación de alimentos."
+    }
+  ]
+}

@@ -6,7 +6,7 @@ const serif = Newsreader({ subsets: ["latin"], weight: ["400"], variable: "--fon
 const mono = IBM_Plex_Mono({ subsets: ["latin"], weight: ["400", "500"], variable: "--font-mono", display: "swap" });
 
 export const metadata = {
-  title: "cameiandocv",
+  title: "cameiando",
   description: "A free score from 0 to 100 for a CV written in English or Spanish, with corrections on your own sentences, and a match against a job posting. It also finds jobs in Colombia that fit your CV and lets you practice the interview.",
   metadataBase: new URL("https://cameiando.amplify.app"),
   icons: {
@@ -21,7 +21,7 @@ export const metadata = {
   openGraph: {
     type: "website",
     url: "/",
-    images: [{ url: "/og.png", width: 1200, height: 630, alt: "cameiandocv: score your CV from 0 to 100 and fix your own sentences. A CV line with the word managment struck through and management written beside it." }],
+    images: [{ url: "/og.png", width: 1200, height: 630, alt: "cameiando: score your CV from 0 to 100 and fix your own sentences. A CV line with the word managment struck through and management written beside it." }],
   },
 };
 

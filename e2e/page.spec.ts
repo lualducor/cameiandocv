@@ -47,13 +47,13 @@ test("default language is English; the selector switches to Spanish and the choi
   await mock(page);
   await page.goto("/");
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
-  await expect(page).toHaveTitle("cameiandocv");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("How strong is your CV?");
+  await expect(page).toHaveTitle("cameiando");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Four questions before you apply for a job");
   await page.getByRole("group", { name: "Language" }).getByRole("button", { name: "ES" }).click();
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("¿Qué tan fuerte es tu hoja de vida?");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Cuatro preguntas antes de postularte a un empleo");
   await expect(page.locator("html")).toHaveAttribute("lang", "es-CO");
   await page.reload();
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("¿Qué tan fuerte es tu hoja de vida?");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Cuatro preguntas antes de postularte a un empleo");
   await expect(page.locator("html")).toHaveAttribute("lang", "es-CO");
   await page.getByRole("button", { name: "EN" }).click();
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
@@ -100,9 +100,9 @@ test("result: correction marks, hidden identical fix, quoted sentences, checkbox
   await expect(spelling.locator('input[type="checkbox"]')).toHaveCount(3); // the fix whose before and after are equal is not shown
   await expect(page.locator('[data-criterion="achievements"]')).toContainText("Helped with the managment of monthly sales reports for the commercial team.");
   await expect(page.locator('[data-criterion="achievements"] .fix-note').first()).toHaveText("Add the result, with a number or a scope, to this line");
-  await expect(page.getByText("0 of 17 done")).toBeVisible();
+  await expect(page.getByText("0 of 16 done")).toBeVisible();
   await spelling.locator('input[type="checkbox"]').first().check();
-  await expect(page.getByText("1 of 17 done")).toBeVisible();
+  await expect(page.getByText("1 of 16 done")).toBeVisible();
   const total = STORED.criteria.reduce((n, c) => n + c.points, 0);
   expect(total).toBe(49);
 });

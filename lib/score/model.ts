@@ -394,7 +394,7 @@ export async function converse<T>(system: string, user: string, schema: object, 
     const u = res.usage; // refund the worst-case charge down to the real cost; a response without both token counts keeps the full charge
     if (typeof u?.inputTokens === "number" && typeof u.outputTokens === "number") await refundDaily(charge, actualCost(u.inputTokens, u.outputTokens));
     if (typeof res.stopReason === "string" && /^[a-z_]{1,30}$/.test(res.stopReason)) finish = res.stopReason;
-    // Token counts are numbers only: safe to log, and the cost section of the README is measured from them.
+    // Token counts are numbers only: safe to log, and the cost section of docs/design.md is measured from them.
     console.info(`${tag}: model_ok in=${res.usage?.inputTokens ?? 0} out=${res.usage?.outputTokens ?? 0}`);
     if (finish === "max_tokens") throw unusable("length");
     const input = res.output?.message?.content?.find((b) => b.toolUse?.name === toolName)?.toolUse?.input;

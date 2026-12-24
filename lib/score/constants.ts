@@ -22,6 +22,15 @@ export const MAX_CHARS = 30000; // chosen
 export const MIN_CHARS = 200; // after cleaning; a CV shorter than this is not scored
 export const MAX_FINDINGS_PER_CRITERION = 12;
 export const MAX_QUOTES_SHOWN = 3;
+// The words of a languages line ("Native English. Intermediate Spanish."), lower case and without accents.
+export const LANGUAGE_NAMES: readonly string[] = [
+  "english", "spanish", "french", "german", "portuguese", "italian", "mandarin", "chinese", "japanese",
+  "ingles", "espanol", "castellano", "frances", "aleman", "portugues", "italiano", "chino", "japones",
+];
+export const LANGUAGE_LEVELS: readonly string[] = [
+  "native", "bilingual", "fluent", "advanced", "intermediate", "basic", "beginner", "level", "and",
+  "nativo", "nativa", "bilingue", "fluido", "avanzado", "intermedio", "basico", "nivel", "y", "a1", "a2", "b1", "b2", "c1", "c2",
+];
 export const MAX_SPELLING_STRING_CHARS = 100; // the prompt asks for at most 60 characters; this is the slack before the answer is rejected
 // Spelling level by verified error count; mirrors the level descriptions of criterion `spelling` in rubric/cv-score.yaml (0 / 1-3 / 4-8 / more than 8).
 export const SPELLING_LEVEL_MAX_ERRORS: { key: string; upTo: number }[] = [

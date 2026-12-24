@@ -86,7 +86,7 @@ export const SAMPLE_RESULT: ScoreResult = {
   ]
 };
 
-// Real output of this app for the English sample CV, generated 2026-12-22 with rubric version 1 on Amazon Bedrock (us.amazon.nova-2-lite-v1:0); regenerate when the rubric, the sample CV or the scoring code changes.
+// Real output of this app for the English sample CV (model answer of 2026-12-22; one keyword fix, on the languages line, went out on 2026-12-24 with the rule of `onlyLanguages` in lib/score/score.ts, and test/sample-result.test.ts replays that), generated with rubric version 1 on Amazon Bedrock (us.amazon.nova-2-lite-v1:0); regenerate when the rubric, the sample CV or the scoring code changes.
 export const SAMPLE_RESULT_EN: ScoreResult = {
   "lang": "en",
   "total": 49,
@@ -99,8 +99,7 @@ export const SAMPLE_RESULT_EN: ScoreResult = {
       "fixes": [
         "Name more tools, methods and terms of your role, and use them inside sentences, not only in a list.",
         "Put this term inside a sentence that backs it up: «Proactive and results-driven person, eager to learn and to grow on a data team.».",
-        "Put this term inside a sentence that backs it up: «Excel, basic SQL, basic Python, teamwork, communication, responsibility.».",
-        "Put this term inside a sentence that backs it up: «Native English. Intermediate Spanish.»."
+        "Put this term inside a sentence that backs it up: «Excel, basic SQL, basic Python, teamwork, communication, responsibility.»."
       ],
       "points": 6
     },

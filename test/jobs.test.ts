@@ -73,6 +73,19 @@ test("loader: a good file loads once; a bad or missing file is 'no snapshot' and
   }
 });
 
+test("the invented list of a fresh clone answers both sample CVs with no model, and every row says it is invented", async () => {
+  const list = readFileSync(new URL("../fixtures/jobs-invented.json", import.meta.url), "utf8");
+  const rows = JSON.parse(list).postings as { url: string; employer: string }[];
+  assert.equal(rows.length, 20);
+  for (const p of rows) assert.ok(/^https:\/\/jobs\.example\//.test(p.url) && /\(inv/.test(p.employer), p.employer);
+  setSnapshotSource(() => list);
+  for (const cv of [SAMPLE_CV_TEXT, SAMPLE_CV_TEXT_EN]) {
+    const { status, data } = await post({ cv });
+    assert.deepEqual([status, data.jobs.length, data.graded], [200, 5, false]);
+    assert.match(data.jobs[0].title, /^(Analista de datos|Data Analyst)/);
+  }
+});
+
 test("query: the roles of the fixtures and samples; cv-1 and en-1 name none", () => {
   const roles = (cv: string) => rolesOf(cvQuery(prepare(cv)), vocabulary);
   const expected: Record<string, string[]> = {
